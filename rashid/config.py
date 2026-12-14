@@ -84,7 +84,7 @@ class Zoom(BaseModel):
 
 
 class BRoll(BaseModel):
-    enabled: bool = True
+    enabled: bool = False
     dirs: list[Path] = Field(default_factory=lambda: [Path("library/broll"), Path("library/images")])
     default_duration: float = 1.8
 

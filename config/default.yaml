@@ -94,7 +94,7 @@ graphics:
   max_per_minute: 8
 
 broll:
-  enabled: true
+  enabled: false           # Rashid will vorerst keine B-Roll (Stand 2026-12-14)
   dirs: [library/broll, library/images]   # Videos und Fotos; Dateiname = Stichworte
   default_duration: 1.8
 
