@@ -79,31 +79,65 @@ def _geometry(info: MediaInfo, fmt: str, w: int, h: int) -> str:
 def _zoom_filter(run: "_Run", info: MediaInfo, w: int, h: int, fps: int) -> str | None:
     """Zoom pro Abschnitt via zoompan (Zeit = Run-lokale Ausgabezeit).
 
+    Jeder Abschnitt hat eine Grundstufe (``zoom``, Punch-in am Schnitt) und optional
+    ein langsames Reinfahren (``push``) über die Abschnittsdauer. Der Ausschnitt bleibt
+    auf das Gesicht zentriert und wird an den Bildrändern begrenzt.
     Nur wenn Quelle und Ziel dasselbe Seitenverhältnis haben (z. B. 16:9 → 16:9).
     """
     sw, sh = info.display_size
-    if abs(sw / sh - w / h) > 0.01 or all(s.zoom <= 1.0 for s in run.segments):
+    if abs(sw / sh - w / h) > 0.01 or all(s.zoom <= 1.0 and s.push <= 0 for s in run.segments):
         return None
     half = 0.5 / fps
-    z_terms, x_terms, y_terms = [], [], []
+    z_terms, fx_terms, fy_terms = [], [], []
     t = 0.0
     for s in run.segments:
         a, b = t - half, t + s.duration - half
         t += s.duration
-        z = max(1.0, s.zoom)
-        if z == 1.0:
-            continue
-        crop_w, crop_h = sw / z, sh / z
-        x = min(max(s.focus_x * sw - crop_w / 2, 0.0), sw - crop_w)
-        y = min(max(s.focus_y * sh - crop_h * 0.45, 0.0), sh - crop_h)
         cond = f"between(it,{a:.6f},{b:.6f})"
-        z_terms.append(f"{cond}*{z - 1:.4f}")
-        x_terms.append(f"{cond}*{x:.1f}")
-        y_terms.append(f"{cond}*{y:.1f}")
+        base = max(1.0, s.zoom) - 1
+        if s.push > 0:
+            z_terms.append(f"{cond}*({base:.4f}+{s.push:.4f}*(it-{a:.6f})/{max(b - a, 0.01):.6f})")
+        elif base > 0:
+            z_terms.append(f"{cond}*{base:.4f}")
+        fx_terms.append(f"{cond}*{s.focus_x:.4f}")
+        fy_terms.append(f"{cond}*{s.focus_y:.4f}")
     if not z_terms:
         return None
-    return (f"zoompan=z='1+{'+'.join(z_terms)}':x='{'+'.join(x_terms)}':y='{'+'.join(y_terms)}'"
+    fx, fy = "+".join(fx_terms), "+".join(fy_terms)
+    x = f"max(0,min(iw-iw/zoom,({fx})*iw-iw/zoom/2))"
+    y = f"max(0,min(ih-ih/zoom,({fy})*ih-ih/zoom*0.45))"
+    return (f"zoompan=z='1+{'+'.join(z_terms)}':x='{x}':y='{y}'"
             f":d=1:s={w}x{h}:fps={fps},setsar=1")
+
+
+_LOOKS = {
+    # Teal & Orange: kühle Schatten, warme Lichter (Hauttöne bleiben warm), leichte S-Kurve
+    "cinematic": "colorbalance=rs=-0.04:gs=-0.01:bs=0.05:rh=0.05:gh=0.01:bh=-0.04,"
+                 "curves=all='0/0 0.25/0.22 0.75/0.79 1/1',eq=saturation=1.08",
+    "warm": "colorbalance=rm=0.04:gm=0.01:bm=-0.04:rh=0.03:bh=-0.03,eq=saturation=1.06:contrast=1.03",
+    "punchy": "eq=contrast=1.10:saturation=1.20,unsharp=5:5:0.4",
+}
+
+
+def _look_filter(cfg: Config) -> str | None:
+    look = cfg.look
+    parts: list[str] = []
+    if look.lut_file is not None:
+        lut = look.lut_file if look.lut_file.is_absolute() else Path(__file__).resolve().parent.parent / look.lut_file
+        parts.append(f"lut3d=file='{_escape_filter_path(lut)}'")
+    elif look.preset != "none":
+        parts.append(_LOOKS[look.preset])
+    if look.vignette and (parts or look.preset != "none"):
+        parts.append("vignette=angle=PI/6:eval=init")
+    return ",".join(parts) or None
+
+
+def _flash_filter(edl: EDL, strength: float) -> str | None:
+    if not edl.transitions:
+        return None
+    # Gauß-förmiger Helligkeitsblitz um jeden Szenenwechsel (~0,15 s)
+    terms = "+".join(f"exp(-pow((t-{tr.at:.3f})/0.05,2))" for tr in edl.transitions)
+    return f"eq=brightness='{strength:.2f}*min(1,{terms})':eval=frame"
 
 
 def _escape_filter_path(path: Path) -> str:
@@ -153,6 +187,10 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
     chains.append(f"[vraw]loudnorm=I={cfg.music.voice_lufs}:TP=-2:LRA=11,aresample={_SR}[voice]")
 
     video_out = "[vcat]"
+    grade = [f for f in (_look_filter(cfg), _flash_filter(edl, cfg.transitions.flash_strength)) if f]
+    if grade:
+        chains.append(f"[vcat]{','.join(grade)}[vgrade]")
+        video_out = "[vgrade]"
     next_input = n
     # Motion Graphics (transparente Clips) zeitversetzt überlagern – unter den Untertiteln
     for k, (cue, clip) in enumerate(overlays or []):

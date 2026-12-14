@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .captions import write_ass
 from .config import Config
-from .edl import EDL, Segment, Word
+from .edl import EDL, Segment, Transition, Word
 from .director import direct
 from .faces import FaceSample, track_faces
 from .graphics import render_all
@@ -86,9 +86,11 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     direction = direct(captions, segments, total_out, cfg, raw)
     graphics, captions = direction.graphics, direction.captions
     graphics = _attach_images(graphics, cfg, work)
+    transitions = _clip_transitions(segments) if cfg.transitions.flash_on_clip_change else []
     sfx = []
-    if graphics and cfg.sfx.enabled:
-        sfx = plan_sfx(graphics, _resolve(cfg.sfx.user_dir), work / "sfx", cfg.sfx.gain_db, segments)
+    if cfg.sfx.enabled:
+        sfx = plan_sfx(graphics, _resolve(cfg.sfx.user_dir), work / "sfx", cfg.sfx.gain_db, segments,
+                       [t.at for t in transitions])
 
     music_cues = []
     if opts.music and cfg.music.enabled:
@@ -98,12 +100,23 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     outputs = []
     for fmt in opts.formats:
         edl = EDL(format=fmt, segments=[s.model_copy() for s in segments], captions=captions, music=music_cues,
-                  graphics=graphics if fmt == "long" else [], sfx=sfx if fmt == "long" else [])
+                  graphics=graphics if fmt == "long" else [], sfx=sfx if fmt == "long" else [],
+                  transitions=transitions)
         edl_path = out_dir / f"{name}_{fmt}.edl.json"
         edl.save(edl_path)
         outputs.append(render_edl(edl, cfg, out_dir / f"{name}_{fmt}.mp4", work, captions=opts.captions))
         log.info("EDL gespeichert (zum Nachbearbeiten + `rashid render`): %s", edl_path)
     return outputs
+
+
+def _clip_transitions(segments: list[Segment]) -> list[Transition]:
+    """Szenenwechsel = Stelle, an der ein neuer Rohclip beginnt."""
+    out, pos = [], 0.0
+    for prev, seg in zip(segments, segments[1:]):
+        pos += prev.duration
+        if seg.source != prev.source:
+            out.append(Transition(at=round(pos, 3)))
+    return out
 
 
 def _attach_images(graphics: list, cfg: Config, work: Path) -> list:

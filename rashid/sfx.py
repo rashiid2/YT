@@ -43,13 +43,16 @@ def sfx_file(name: str, user_dir: Path, cache_dir: Path) -> Path:
 
 
 def plan_sfx(graphics: list[GraphicCue], user_dir: Path, cache_dir: Path, gain_db: float,
-             segments: list[Segment] | None = None) -> list[SoundCue]:
+             segments: list[Segment] | None = None, transitions: list[float] | None = None) -> list[SoundCue]:
     """Passende Sounds zu jeder Grafik (Timing wie die Animationen in graphics/src) und zu Zooms."""
     cues: list[SoundCue] = []
     fps = 30
 
     def add(name: str, t: float, gain: float) -> None:
         cues.append(SoundCue(file=sfx_file(name, user_dir, cache_dir), start=max(0.0, t), gain_db=gain))
+
+    for t in transitions or []:
+        add("whoosh", t - 0.25, gain_db + 1)
 
     # dezenter Bass-Punch bei jedem Reinzoomen
     pos = 0.0

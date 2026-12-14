@@ -26,6 +26,7 @@ class Segment(BaseModel):
     zoom: float = 1.0           # 1.0 = Originalausschnitt, 1.12 = 12 % reingezoomt
     focus_x: float = 0.5        # Bildmittelpunkt des Zooms (normiert, meist das Gesicht)
     focus_y: float = 0.45
+    push: float = 0.0           # langsames Reinfahren über den Abschnitt (z. B. 0.04 = +4 %)
 
     @property
     def duration(self) -> float:
@@ -54,6 +55,11 @@ class GraphicCue(BaseModel):
     props: dict = Field(default_factory=dict)  # Inhalt; "side" wird automatisch gesetzt
 
 
+class Transition(BaseModel):
+    at: float                   # Ausgabe-Timeline (Schnittpunkt)
+    kind: Literal["flash"] = "flash"
+
+
 class EDL(BaseModel):
     version: int = 1
     format: Literal["long", "short"]
@@ -62,6 +68,7 @@ class EDL(BaseModel):
     music: list[MusicCue] = Field(default_factory=list)
     graphics: list[GraphicCue] = Field(default_factory=list)
     sfx: list[SoundCue] = Field(default_factory=list)
+    transitions: list[Transition] = Field(default_factory=list)
 
     @property
     def duration(self) -> float:

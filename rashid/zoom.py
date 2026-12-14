@@ -29,6 +29,7 @@ def plan_zooms(segments: list[Segment], faces: dict[Path, list[FaceSample]], cfg
             seg.focus_x, seg.focus_y = round(face.cx, 3), round(face.cy, 3)
         if i > 0 and seg.duration >= cfg.min_segment:
             punched = not punched
+        seg.push = cfg.push if seg.duration >= cfg.min_segment else 0.0
         if punched:
             level = cfg.punch_in
             if face is not None and face.h * level > cfg.max_face_height:

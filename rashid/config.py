@@ -79,7 +79,20 @@ class Zoom(BaseModel):
     punch_in: float = 1.12
     min_segment: float = 1.2
     max_face_height: float = 0.62
+    push: float = 0.04          # langsames Reinfahren pro Abschnitt (0 = aus)
     face_sample_fps: float = 2.0
+
+
+class Look(BaseModel):
+    preset: Literal["none", "cinematic", "warm", "punchy"] = "cinematic"
+    lut_file: Path | None = None  # eigene .cube-LUT (überschreibt preset)
+    lut_strength: float = 1.0
+    vignette: bool = True
+
+
+class Transitions(BaseModel):
+    flash_on_clip_change: bool = True
+    flash_strength: float = 0.55
 
 
 class Images(BaseModel):
@@ -152,6 +165,8 @@ class Config(BaseModel):
     llm: LLM = LLM()
     graphics: Graphics = Graphics()
     sfx: SFX = SFX()
+    look: Look = Look()
+    transitions: Transitions = Transitions()
     images: Images = Images()
     maps: Maps = Maps()
     render: Render = Render()

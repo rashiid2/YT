@@ -71,6 +71,7 @@ zoom:
   punch_in: 1.12           # Zoomstufe nach jedem zweiten Schnitt
   min_segment: 1.2         # kürzere Abschnitte wechseln die Zoomstufe nicht
   max_face_height: 0.62    # Gesicht darf nach dem Zoom höchstens so viel der Bildhöhe füllen
+  push: 0.04               # langsames Reinfahren pro Abschnitt (+4 %), 0 = aus
   face_sample_fps: 2.0
 
 llm:
@@ -91,6 +92,16 @@ graphics:
   browser_executable: null
   min_gap: 4.5
   max_per_minute: 8
+
+look:
+  preset: cinematic        # none | cinematic (Teal & Orange) | warm | punchy
+  lut_file: null           # eigene .cube-LUT, z. B. library/luts/meinlook.cube
+  lut_strength: 1.0
+  vignette: true
+
+transitions:
+  flash_on_clip_change: true   # kurzer Weiß-Flash + Whoosh, wenn ein neuer Clip beginnt
+  flash_strength: 0.55
 
 images:
   enabled: true
