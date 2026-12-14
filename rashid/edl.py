@@ -39,6 +39,12 @@ class MusicCue(BaseModel):
     volume_db: float = -30
 
 
+class SoundCue(BaseModel):
+    file: Path
+    start: float                # Ausgabe-Timeline
+    gain_db: float = -8
+
+
 class GraphicCue(BaseModel):
     """Motion-Graphic-Overlay (gerendert von Remotion, siehe graphics/)."""
 
@@ -55,6 +61,7 @@ class EDL(BaseModel):
     captions: list[Word] = Field(default_factory=list)
     music: list[MusicCue] = Field(default_factory=list)
     graphics: list[GraphicCue] = Field(default_factory=list)
+    sfx: list[SoundCue] = Field(default_factory=list)
 
     @property
     def duration(self) -> float:

@@ -34,8 +34,27 @@ def _extract_json(text: str) -> dict:
     return json.loads(text[start:end + 1])
 
 
+def _claude_cli(system: str, user: str, cfg: LLM) -> dict:
+    """Claude Code im Headless-Modus (`claude -p`) – nutzt das Claude-Abo, kein API-Key nötig."""
+    import shutil
+    import subprocess
+
+    exe = shutil.which("claude")
+    if exe is None:
+        raise LLMError("Claude Code nicht gefunden. Installieren: `npm install -g @anthropic-ai/claude-code`, "
+                       "dann einmal `claude` starten und anmelden.")
+    prompt = f"{system}\n\n{user}\n\nAntworte nur mit dem JSON-Objekt, ohne weiteren Text."
+    proc = subprocess.run([exe, "-p", "--model", cfg.claude_model, "--output-format", "text"],
+                          input=prompt, capture_output=True, text=True, timeout=cfg.timeout)
+    if proc.returncode != 0:
+        raise LLMError(f"Claude Code fehlgeschlagen: {(proc.stderr or proc.stdout)[-500:]}")
+    return _extract_json(proc.stdout)
+
+
 def chat_json(system: str, user: str, cfg: LLM, retries: int = 2) -> dict:
     """Schickt einen Chat-Request und liefert die Antwort als JSON-Objekt."""
+    if cfg.backend == "claude-cli":
+        return _claude_cli(system, user, cfg)
     url = cfg.base_url.rstrip("/") + "/chat/completions"
     body = {
         "model": cfg.model,

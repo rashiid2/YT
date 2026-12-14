@@ -8,9 +8,10 @@ from pathlib import Path
 from .captions import write_ass
 from .config import Config
 from .edl import EDL, Segment, Word
-from .director import plan_graphics
+from .director import direct
 from .faces import FaceSample, track_faces
 from .graphics import render_all
+from .sfx import plan_sfx
 from .ingest import clip_id, collect_inputs, extract_audio, probe_all
 from .log import get_logger
 from .music import load_library, plan_music
@@ -31,6 +32,7 @@ class EditOptions:
     captions: bool = True
     use_transcript: bool = True
     graphics: bool = True
+    direction_file: Path | None = None
 
 
 def _resolve(cfg_path: Path) -> Path:
@@ -69,9 +71,23 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
 
     captions = map_words_to_output(segments, words_by_source, cfg.cutting.filler_words)
 
-    graphics = []
-    if "long" in opts.formats and opts.graphics:
-        graphics = plan_graphics(captions, segments, total_out, cfg)
+    if not opts.graphics:
+        cfg = cfg.model_copy(deep=True)
+        cfg.graphics.enabled = False
+    raw = None
+    if opts.direction_file is not None:
+        import json
+        raw = json.loads(opts.direction_file.read_text(encoding="utf-8"))
+    else:
+        # Transkript für externe Regie (z. B. Claude) ablegen
+        from .director import transcript_for_llm
+        (out_dir / f"{name}.transcript.txt").parent.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"{name}.transcript.txt").write_text(transcript_for_llm(captions), encoding="utf-8")
+    direction = direct(captions, segments, total_out, cfg, raw)
+    graphics, captions = direction.graphics, direction.captions
+    sfx = []
+    if graphics and cfg.sfx.enabled:
+        sfx = plan_sfx(graphics, _resolve(cfg.sfx.user_dir), work / "sfx", cfg.sfx.gain_db)
 
     music_cues = []
     if opts.music and cfg.music.enabled:
@@ -81,7 +97,7 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     outputs = []
     for fmt in opts.formats:
         edl = EDL(format=fmt, segments=[s.model_copy() for s in segments], captions=captions, music=music_cues,
-                  graphics=graphics if fmt == "long" else [])
+                  graphics=graphics if fmt == "long" else [], sfx=sfx if fmt == "long" else [])
         edl_path = out_dir / f"{name}_{fmt}.edl.json"
         edl.save(edl_path)
         outputs.append(render_edl(edl, cfg, out_dir / f"{name}_{fmt}.mp4", work, captions=opts.captions))

@@ -42,3 +42,16 @@ def test_to_cues_validates_and_spaces():
     k = [c for c in cues if c.kind == "KineticText"]
     if k:
         assert k[0].props["words"] == ["GEISTESKRANK"] and k[0].props["accent"] == 0
+
+
+def test_highlights_heuristic_and_blocking():
+    from rashid.director import heuristic_highlights, select_captions
+    from rashid.edl import GraphicCue
+
+    words = _words()
+    sents = split_sentences(words)
+    ids = heuristic_highlights(sents, every=10)
+    assert ids and all(1 <= i <= 3 for i in ids)
+    block = [GraphicCue(kind="KineticText", start=sents[2].start, duration=1.0)]
+    sel = select_captions(words, sents, [1, 3], block)
+    assert sel and all(w.start <= sents[0].end for w in sel)

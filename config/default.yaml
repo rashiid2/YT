@@ -33,6 +33,8 @@ cutting:
 
 captions:
   enabled: true
+  mode: highlights         # highlights = nur die coolsten Sätze | all = durchgehend
+  highlight_every: 10      # grob ein Untertitel-Satz alle X Sekunden
   max_words: 4             # Wörter pro Untertitel-Einblendung
   max_chars: 26
   font: "Arial Black"
@@ -52,7 +54,7 @@ captions:
 
 music:
   enabled: true
-  default_mood: nostalgic
+  default_mood: default    # in music.yaml markierter Standard-Track
   # Lautstärke: Stimme wird auf voice_lufs normalisiert, jeder Track einzeln gemessen
   # und auf (voice_lufs + relative_db) gebracht → alle OSTs gleich laut unter der Stimme.
   voice_lufs: -16
@@ -73,6 +75,9 @@ zoom:
 
 llm:
   enabled: true
+  # openai = OpenAI-kompatibler Server (Ollama, kostenlos) | claude-cli = Claude Code (`claude -p`, im Claude-Abo)
+  backend: openai
+  claude_model: sonnet
   # Lokales Sprachmodell über Ollama (kostenlos): `brew install ollama && ollama pull qwen3:8b`
   base_url: http://localhost:11434/v1
   model: qwen3:8b
@@ -86,6 +91,11 @@ graphics:
   browser_executable: null
   min_gap: 6.0
   max_per_minute: 5
+
+sfx:
+  enabled: true
+  gain_db: -10             # Grundlautstärke der Soundeffekte
+  user_dir: library/sfx    # eigene whoosh/pop/click-Dateien überschreiben die eingebauten
 
 render:
   encoder: auto            # auto | videotoolbox | x264

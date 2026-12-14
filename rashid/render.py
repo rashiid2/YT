@@ -166,7 +166,20 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         video_out = "[vsub]"
 
     duration = edl.duration
-    audio_out = "[voice]"
+    # Soundeffekte: eigener Bus, nicht geduckt, wird mit der Stimme gemischt
+    voice_label = "[voice]"
+    if edl.sfx:
+        labels = []
+        for k, cue in enumerate(edl.sfx):
+            args += ["-i", str(cue.file)]
+            chains.append(f"[{next_input}:a:0]aresample={_SR},aformat=channel_layouts=stereo,"
+                          f"volume={cue.gain_db}dB,adelay={int(cue.start * 1000)}:all=1[s{k}]")
+            labels.append(f"[s{k}]")
+            next_input += 1
+        chains.append(f"{''.join(labels)}amix=inputs={len(labels)}:normalize=0:duration=longest[sfxbus]")
+        chains.append("[voice][sfxbus]amix=inputs=2:normalize=0:duration=first[voicefx]")
+        voice_label = "[voicefx]"
+    audio_out = voice_label
     if edl.music:
         mcfg = cfg.music
         music_labels = []
@@ -187,7 +200,7 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         else:
             chains.append(f"{music_labels[0]}anull[mus]")
         fade_st = max(0.0, duration - mcfg.fade_out)
-        chains.append("[voice]asplit=2[vmix][vkey]")
+        chains.append(f"{voice_label}asplit=2[vmix][vkey]")
         chains.append(
             f"[mus][vkey]sidechaincompress=threshold={mcfg.duck_threshold}:ratio={mcfg.duck_ratio}:"
             f"attack={mcfg.duck_attack_ms}:release={mcfg.duck_release_ms},"

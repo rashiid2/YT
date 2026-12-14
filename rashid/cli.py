@@ -20,7 +20,7 @@ def _cmd_edit(args: argparse.Namespace) -> None:
     outputs = edit(args.inputs, cfg, EditOptions(
         formats=formats, name=args.name, mood=args.mood, music=not args.no_music,
         captions=not args.no_captions, use_transcript=not args.no_transcript,
-        graphics=not args.no_graphics,
+        graphics=not args.no_graphics, direction_file=args.direction,
     ))
     for out in outputs:
         print(out)
@@ -66,6 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--no-music", action="store_true")
     e.add_argument("--no-captions", action="store_true")
     e.add_argument("--no-graphics", action="store_true", help="keine Motion Graphics")
+    e.add_argument("--direction", type=Path,
+                   help="Regie-Datei (JSON mit graphics/captions) statt Sprachmodell")
     e.add_argument("--no-transcript", action="store_true",
                    help="ohne Whisper nur nach Stille schneiden (keine Untertitel, keine Füllwörter)")
     e.set_defaults(func=_cmd_edit)

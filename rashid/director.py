@@ -75,7 +75,12 @@ Beispiel:
    "items": [{"icon": "🎬", "text": "Kino"}, {"icon": "🍕", "text": "Pizza essen"}, {"icon": "🎮", "text": "Abends zocken"}]},
   {"type": "kinetic", "sentence": 6, "words": ["DAS", "WIRD", "LEGENDÄR"], "accent": 2}]}
 
-Antworte ausschließlich mit JSON: {"graphics": [{"type": ..., "sentence": <Nummer>, ...}]}"""
+Untertitel: Das Video hat KEINE durchgehenden Untertitel. Wähle zusätzlich unter "captions" die
+Nummern der coolsten, witzigsten oder wichtigsten Sätze, ungefähr einer alle 10 Sekunden, nur wenn es
+wirklich passt. Keine Sätze, zu denen schon eine "kinetic"-Grafik läuft.
+
+Antworte ausschließlich mit JSON:
+{"graphics": [{"type": ..., "sentence": <Nummer>, ...}], "captions": [<Satznummern>]}"""
 
 
 def _side_at(t: float, segments: list[Segment]) -> str:
@@ -145,20 +150,76 @@ def to_cues(raw: dict, sentences: list[Sentence], segments: list[Segment], total
     return cues[:max_count]
 
 
-def plan_graphics(captions: list[Word], segments: list[Segment], total: float, cfg: Config) -> list[GraphicCue]:
-    if not (cfg.llm.enabled and cfg.graphics.enabled) or not captions:
+@dataclass
+class Direction:
+    graphics: list[GraphicCue]
+    captions: list[Word]
+
+
+def heuristic_highlights(sentences: list[Sentence], every: float) -> list[int]:
+    """Fallback ohne LLM: pro Zeitfenster den prägnantesten Satz (kurz, mit ! oder ?)."""
+    if not sentences:
         return []
+    picked: list[int] = []
+    end = sentences[-1].end
+    t = 0.0
+    while t < end:
+        window = [s for s in sentences if t <= s.start < t + every and 3 <= len(s.text.split()) <= 12]
+        if window:
+            best = max(window, key=lambda s: (s.text.endswith(("!", "?")), -abs(len(s.text.split()) - 6)))
+            picked.append(best.idx)
+        t += every
+    return picked
+
+
+def select_captions(words: list[Word], sentences: list[Sentence], ids: list[int],
+                    graphics: list[GraphicCue]) -> list[Word]:
+    chosen = [s for s in sentences if s.idx in set(ids)]
+    blocked = [(g.start, g.start + g.duration) for g in graphics if g.kind == "KineticText"]
+    chosen = [s for s in chosen if not any(a < s.end and s.start < b for a, b in blocked)]
+    return [w for w in words if any(s.start <= w.start <= s.end for s in chosen)]
+
+
+def transcript_for_llm(captions: list[Word]) -> str:
+    return "\n".join(f"[{s.idx}] ({s.start:.1f}s) {s.text}" for s in split_sentences(captions))
+
+
+def direct(captions: list[Word], segments: list[Segment], total: float, cfg: Config,
+           raw: dict | None = None) -> Direction:
+    """Grafiken und Untertitel-Auswahl für das ganze Video.
+
+    ``raw`` = fertige Regie-Anweisung (z. B. von Claude oder von Hand) statt LLM-Aufruf.
+    """
     sentences = split_sentences(captions)
-    transcript = "\n".join(f"[{s.idx}] ({s.start:.1f}s) {s.text}" for s in sentences)
-    log.info("Regie: frage %s nach Grafiken für %d Sätze …", cfg.llm.model, len(sentences))
-    try:
-        raw = chat_json(SYSTEM, f"Videolänge: {total:.0f} Sekunden.\n\nTranskript:\n{transcript}", cfg.llm)
-    except LLMError as exc:
-        log.warning("Keine Grafiken: %s", exc)
-        return []
-    log.debug("LLM-Vorschlag: %s", raw)
-    cues = to_cues(raw, sentences, segments, total, cfg)
+    if raw is not None:
+        log.info("Regie aus Datei")
+        return apply_direction(raw, captions, sentences, segments, total, cfg)
+    want_graphics = cfg.llm.enabled and cfg.graphics.enabled
+    want_highlights = cfg.captions.mode == "highlights"
+    raw: dict = {}
+    if captions and (want_graphics or want_highlights) and cfg.llm.enabled:
+        transcript = "\n".join(f"[{s.idx}] ({s.start:.1f}s) {s.text}" for s in sentences)
+        model = cfg.llm.claude_model if cfg.llm.backend == "claude-cli" else cfg.llm.model
+        log.info("Regie: frage %s nach Grafiken/Untertiteln für %d Sätze …", model, len(sentences))
+        try:
+            raw = chat_json(SYSTEM, f"Videolänge: {total:.0f} Sekunden.\n\nTranskript:\n{transcript}", cfg.llm)
+            log.debug("LLM-Vorschlag: %s", raw)
+        except LLMError as exc:
+            log.warning("Regie ohne Sprachmodell: %s", exc)
+    return apply_direction(raw, captions, sentences, segments, total, cfg)
+
+
+def apply_direction(raw: dict, captions: list[Word], sentences: list[Sentence], segments: list[Segment],
+                    total: float, cfg: Config) -> Direction:
+    cues = to_cues(raw, sentences, segments, total, cfg) if cfg.graphics.enabled else []
     for c in cues:
         log.info("Grafik %-11s ab %5.1f s (%.1f s): %s", c.kind, c.start, c.duration,
                  {k: v for k, v in c.props.items() if k != "side"})
-    return cues
+    if cfg.captions.mode == "all":
+        return Direction(cues, captions)
+    ids = [int(i) for i in raw.get("captions", []) if str(i).isdigit()] if isinstance(raw, dict) else []
+    if not ids:
+        ids = heuristic_highlights(sentences, cfg.captions.highlight_every)
+    selected = select_captions(captions, sentences, ids, cues)
+    log.info("Untertitel an %d Stellen", len({i for i in ids}))
+    return Direction(cues, selected)

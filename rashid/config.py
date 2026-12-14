@@ -42,6 +42,8 @@ class Cutting(BaseModel):
 
 class Captions(BaseModel):
     enabled: bool = True
+    mode: Literal["all", "highlights"] = "highlights"
+    highlight_every: float = 10.0
     max_words: int = 4
     max_chars: int = 26
     font: str = "Arial Black"
@@ -61,7 +63,7 @@ class Captions(BaseModel):
 
 class Music(BaseModel):
     enabled: bool = True
-    default_mood: str = "nostalgic"
+    default_mood: str = "default"
     voice_lufs: float = -16
     relative_db: float = -14
     duck_threshold: float = 0.03
@@ -80,8 +82,16 @@ class Zoom(BaseModel):
     face_sample_fps: float = 2.0
 
 
+class SFX(BaseModel):
+    enabled: bool = True
+    gain_db: float = -10
+    user_dir: Path = Path("library/sfx")
+
+
 class LLM(BaseModel):
     enabled: bool = True
+    backend: Literal["openai", "claude-cli"] = "openai"
+    claude_model: str = "sonnet"
     # OpenAI-kompatibler Endpunkt; Standard = Ollama lokal auf dem Mac
     base_url: str = "http://localhost:11434/v1"
     model: str = "qwen3:8b"
@@ -124,6 +134,7 @@ class Config(BaseModel):
     zoom: Zoom = Zoom()
     llm: LLM = LLM()
     graphics: Graphics = Graphics()
+    sfx: SFX = SFX()
     render: Render = Render()
 
 
