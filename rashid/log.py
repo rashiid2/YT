@@ -16,6 +16,9 @@ def setup_logging(verbose: bool = False) -> None:
         stream=sys.stderr,
         force=True,
     )
+    # Fremdbibliotheken (Model-Downloads) nicht ins Log spammen lassen
+    for noisy in ("httpx", "httpx2", "huggingface_hub", "urllib3", "faster_whisper"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 def get_logger(name: str) -> logging.Logger:

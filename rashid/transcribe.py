@@ -53,12 +53,25 @@ def _transcribe_mlx(audio: Path, cfg: Transcription) -> list[Word]:
     ]
 
 
+def _load_wav(audio: Path):
+    """16-kHz-Mono-WAV als float32-Array (umgeht PyAV-Versionsprobleme in faster-whisper)."""
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(audio), "rb") as wf:
+        if wf.getframerate() != 16000 or wf.getnchannels() != 1 or wf.getsampwidth() != 2:
+            raise ValueError(f"{audio} ist kein 16-kHz-Mono-PCM16-WAV")
+        pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+    return pcm.astype(np.float32) / 32768.0
+
+
 def _transcribe_faster_whisper(audio: Path, cfg: Transcription) -> list[Word]:
     from faster_whisper import WhisperModel
 
     model = WhisperModel(cfg.faster_whisper_model, device="cpu", compute_type="int8")
     segments, _ = model.transcribe(
-        str(audio),
+        _load_wav(audio),
         language=cfg.language,
         word_timestamps=True,
         initial_prompt=cfg.initial_prompt or None,
