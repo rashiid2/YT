@@ -85,9 +85,10 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
         (out_dir / f"{name}.transcript.txt").write_text(transcript_for_llm(captions), encoding="utf-8")
     direction = direct(captions, segments, total_out, cfg, raw)
     graphics, captions = direction.graphics, direction.captions
+    graphics = _attach_images(graphics, cfg, work)
     sfx = []
     if graphics and cfg.sfx.enabled:
-        sfx = plan_sfx(graphics, _resolve(cfg.sfx.user_dir), work / "sfx", cfg.sfx.gain_db)
+        sfx = plan_sfx(graphics, _resolve(cfg.sfx.user_dir), work / "sfx", cfg.sfx.gain_db, segments)
 
     music_cues = []
     if opts.music and cfg.music.enabled:
@@ -103,6 +104,22 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
         outputs.append(render_edl(edl, cfg, out_dir / f"{name}_{fmt}.mp4", work, captions=opts.captions))
         log.info("EDL gespeichert (zum Nachbearbeiten + `rashid render`): %s", edl_path)
     return outputs
+
+
+def _attach_images(graphics: list, cfg: Config, work: Path) -> list:
+    """Bildkarten mit eigenem oder generiertem Bild versorgen; ohne Bild entfällt die Karte."""
+    from .imagegen import resolve_image
+
+    out = []
+    for g in graphics:
+        if g.kind == "ImageCard":
+            img = resolve_image(g.props.get("query", ""), g.props.get("prompt", ""), cfg.images,
+                                _resolve(cfg.images.user_dir), _resolve(cfg.images.cache_dir))
+            if img is None:
+                continue
+            g.props["image"] = str(img)
+        out.append(g)
+    return out
 
 
 def render_edl(edl: EDL, cfg: Config, output: Path, work: Path, captions: bool = True) -> Path:

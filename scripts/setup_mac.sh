@@ -22,7 +22,7 @@ echo "==> Virtuelle Umgebung .venv anlegen"
 # shellcheck disable=SC1091
 source .venv/bin/activate
 pip install --upgrade pip
-pip install -e '.[mac,dev]'
+pip install -e '.[mac,images-mac,dev]'
 
 echo "==> Prüfen: VideoToolbox-Encoder und libass"
 ffmpeg -hide_banner -encoders | grep -q h264_videotoolbox && echo "   VideoToolbox: ok"

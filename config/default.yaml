@@ -89,8 +89,23 @@ graphics:
   enabled: true
   node_dir: graphics       # Remotion-Projekt
   browser_executable: null
-  min_gap: 6.0
-  max_per_minute: 5
+  min_gap: 4.5
+  max_per_minute: 8
+
+images:
+  enabled: true
+  backend: auto            # auto = mflux (FLUX schnell) auf dem Mac, sonst diffusers (SD-Turbo)
+  size: 768
+  mflux_steps: 4
+  diffusers_model: stabilityai/sd-turbo
+  diffusers_steps: 2
+  user_dir: library/images     # eigene Bilder; Dateiname = Stichworte (z. B. nhas_chicken_box.jpg)
+  cache_dir: library/generated
+
+maps:
+  enabled: true
+  home: Fulda              # Startort für Routen-Karten
+  places_file: config/places.yaml
 
 sfx:
   enabled: true

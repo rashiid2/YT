@@ -2,6 +2,8 @@ import {Composition, CalculateMetadataFunction} from 'remotion';
 import {KineticText, KineticTextProps} from './KineticText';
 import {ListCard, ListCardProps} from './ListCard';
 import {BadgeCard, BadgeCardProps} from './BadgeCard';
+import {MapCard, MapCardProps} from './MapCard';
+import {ImageCard, ImageCardProps} from './ImageCard';
 
 const FPS = 30;
 
@@ -50,6 +52,37 @@ export const Root: React.FC = () => (
       durationInFrames={90}
       calculateMetadata={byDuration as never}
       defaultProps={{duration: 3, icon: '📍', label: 'Köln', sublabel: 'Evoland', side: 'left'} as BadgeCardProps}
+    />
+    <Composition
+      id="MapCard"
+      component={MapCard}
+      width={1920}
+      height={1080}
+      fps={FPS}
+      durationInFrames={180}
+      calculateMetadata={byDuration as never}
+      defaultProps={{
+        duration: 6,
+        title: 'Heute geht es nach',
+        from: {name: 'Fulda', lat: 50.5558, lon: 9.6808},
+        to: {name: 'Köln', lat: 50.9413, lon: 6.9583},
+        pins: [
+          {name: 'Dom', lat: 50.9413, lon: 6.9583, icon: '⛪'},
+          {name: 'EVO Land', lat: 50.9385, lon: 6.9395, icon: '🏋️'},
+          {name: 'Nhas City Chicken', lat: 50.9335, lon: 6.946, icon: '🍗'},
+        ],
+        side: 'right',
+      } as MapCardProps}
+    />
+    <Composition
+      id="ImageCard"
+      component={ImageCard}
+      width={1920}
+      height={1080}
+      fps={FPS}
+      durationInFrames={90}
+      calculateMetadata={byDuration as never}
+      defaultProps={{duration: 3, src: 'assets/beispiel.png', caption: 'Crispy Chicken', sublabel: 'Nhas', side: 'right'} as ImageCardProps}
     />
   </>
 );

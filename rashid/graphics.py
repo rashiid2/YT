@@ -40,9 +40,37 @@ def ensure_ready(cfg: Graphics) -> Path:
     return node_dir
 
 
+def _stage_image(image: Path, node_dir: Path) -> str:
+    """Kopiert ein Bild nach graphics/public/assets/, damit Remotion es laden kann."""
+    data = image.read_bytes()
+    name = f"{hashlib.sha1(data).hexdigest()[:12]}{image.suffix.lower()}"
+    target = node_dir / "public" / "assets" / name
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    return f"assets/{name}"
+
+
+def _source_version(node_dir: Path) -> str:
+    """Hash der Grafik-Quellen: ändert sich das Design, wird neu gerendert."""
+    h = hashlib.sha1()
+    for f in sorted((node_dir / "src").rglob("*")):
+        if f.is_file():
+            h.update(f.read_bytes())
+    return h.hexdigest()[:8]
+
+
 def render_cue(cue: GraphicCue, cfg: Graphics, cache_dir: Path) -> Path:
     props = {**cue.props, "duration": round(cue.duration, 3)}
-    key = hashlib.sha1(json.dumps([cue.kind, props], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
+    if cue.kind == "ImageCard":
+        image = Path(props.pop("image", ""))
+        if not image.is_file():
+            raise GraphicsUnavailable(f"Bild für Bildkarte fehlt: {image}")
+        props["src"] = _stage_image(image, _node_dir(cfg))
+        props.pop("query", None)
+        props.pop("prompt", None)
+    version = _source_version(_node_dir(cfg))
+    key = hashlib.sha1(json.dumps([cue.kind, props, version], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
     out = cache_dir / f"{cue.kind}-{key}.mov"
     if out.exists():
         return out

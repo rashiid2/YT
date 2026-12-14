@@ -53,9 +53,15 @@ Grafik-Typen:
   until_sentence (Nummer des letzten Satzes der Aufzählung).
 - "badge": kleine Plakette für Ort, Person oder Thema, wenn es zum ersten Mal genannt wird.
   Felder: icon (ein Emoji), label (max 3 Wörter), sublabel (optional, max 2 Wörter).
+- "map": animierte Karte, wenn eine Reise/ein Ziel genannt wird (Route vom Wohnort, dann Zoom in die Stadt).
+  Felder: to (Stadt), pins (Liste konkreter Orte in der Stadt, die im Video vorkommen).
+- "image": Bildkarte neben dem Kopf, wenn etwas Konkretes, Sichtbares erwähnt wird (Essen, Produkt, Ort).
+  Felder: query (deutsche Stichworte für Rashids eigene Bilder), prompt (englischer Bildprompt für einen
+  Bildgenerator, nur das Motiv, z. B. "crispy fried chicken in a paper box"), caption (max 3 Wörter),
+  sublabel (optional, max 2 Wörter).
 
 Regeln:
-- Höchstens eine Grafik pro ca. 10 Sekunden, nie zwei direkt hintereinander.
+- Etwa eine Grafik alle 6–8 Sekunden, nie zwei gleichzeitig. Abwechslung zwischen den Typen.
 - "sentence" ist der Satz, in dem das Thema der Grafik BEGINNT. Bei "list" ist das der Satz mit dem
   ersten Aufzählungspunkt, "until_sentence" der Satz mit dem letzten.
 - Aufzählungen ziehen sich oft über mehrere Sätze ("…, ansonsten…", "und dann…", "außerdem…").
@@ -97,8 +103,32 @@ def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
+def load_places(cfg: Config) -> dict[str, tuple[float, float]]:
+    import yaml
+
+    from .config import REPO_ROOT
+
+    path = cfg.maps.places_file if cfg.maps.places_file.is_absolute() else REPO_ROOT / cfg.maps.places_file
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {str(k).lower(): (float(v[0]), float(v[1])) for k, v in data.items()}
+
+
+def _place(name: str, places: dict[str, tuple[float, float]], icon: str | None = None) -> dict | None:
+    hit = places.get(str(name).strip().lower())
+    if hit is None:
+        log.info("Ort '%s' fehlt in places.yaml – wird auf der Karte weggelassen", name)
+        return None
+    out = {"name": str(name).strip(), "lat": hit[0], "lon": hit[1]}
+    if icon:
+        out["icon"] = icon
+    return out
+
+
 def to_cues(raw: dict, sentences: list[Sentence], segments: list[Segment], total: float,
             cfg: Config) -> list[GraphicCue]:
+    places = load_places(cfg) if cfg.maps.enabled else {}
     by_idx = {s.idx: s for s in sentences}
     cues: list[GraphicCue] = []
     items = raw.get("graphics", []) if isinstance(raw, dict) else []
@@ -135,6 +165,28 @@ def to_cues(raw: dict, sentences: list[Sentence], segments: list[Segment], total
             cue = GraphicCue(kind="BadgeCard", start=start, duration=3.0,
                              props={"icon": str(g.get("icon", "📍"))[:4], "label": label,
                                     "sublabel": str(g.get("sublabel", "") or "")[:20]})
+        elif kind == "map" and cfg.maps.enabled:
+            to = _place(g.get("to", ""), places)
+            if to is None:
+                continue
+            pins = []
+            for pin in (g.get("pins") or [])[:4]:
+                name, icon = (pin.get("name"), pin.get("icon")) if isinstance(pin, dict) else (pin, None)
+                resolved = _place(name, places, icon)
+                if resolved:
+                    pins.append(resolved)
+            home = _place(cfg.maps.home, places)
+            props = {"title": str(g.get("title", "Heute geht es nach"))[:28], "to": to, "pins": pins}
+            if home and home["name"].lower() != to["name"].lower():
+                props["from"] = home
+            cue = GraphicCue(kind="MapCard", start=start, duration=6.5 if pins else 4.5, props=props)
+        elif kind == "image" and cfg.images.enabled:
+            if not (g.get("prompt") or g.get("query")):
+                continue
+            cue = GraphicCue(kind="ImageCard", start=start, duration=_clamp(sent.end - sent.start + 1.0, 2.5, 4.0),
+                             props={"query": str(g.get("query", ""))[:60], "prompt": str(g.get("prompt", ""))[:200],
+                                    "caption": str(g.get("caption", ""))[:24],
+                                    "sublabel": str(g.get("sublabel", "") or "")[:18]})
         else:
             continue
         cue.duration = min(cue.duration, max(0.0, total - cue.start))

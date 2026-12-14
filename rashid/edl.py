@@ -48,7 +48,7 @@ class SoundCue(BaseModel):
 class GraphicCue(BaseModel):
     """Motion-Graphic-Overlay (gerendert von Remotion, siehe graphics/)."""
 
-    kind: Literal["KineticText", "ListCard", "BadgeCard"]
+    kind: Literal["KineticText", "ListCard", "BadgeCard", "MapCard", "ImageCard"]
     start: float                # Ausgabe-Timeline
     duration: float
     props: dict = Field(default_factory=dict)  # Inhalt; "side" wird automatisch gesetzt

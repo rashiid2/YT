@@ -82,6 +82,23 @@ class Zoom(BaseModel):
     face_sample_fps: float = 2.0
 
 
+class Images(BaseModel):
+    enabled: bool = True
+    backend: Literal["auto", "mflux", "diffusers"] = "auto"
+    size: int = 768
+    mflux_steps: int = 4
+    diffusers_model: str = "stabilityai/sd-turbo"
+    diffusers_steps: int = 2
+    user_dir: Path = Path("library/images")
+    cache_dir: Path = Path("library/generated")
+
+
+class Maps(BaseModel):
+    enabled: bool = True
+    home: str = "Fulda"
+    places_file: Path = Path("config/places.yaml")
+
+
 class SFX(BaseModel):
     enabled: bool = True
     gain_db: float = -10
@@ -104,8 +121,8 @@ class Graphics(BaseModel):
     enabled: bool = True
     node_dir: Path = Path("graphics")
     browser_executable: str | None = None  # leer = Remotion lädt eigenen Browser
-    min_gap: float = 6.0        # Mindestabstand zwischen zwei Grafiken (Sekunden)
-    max_per_minute: float = 5.0
+    min_gap: float = 4.5        # Mindestabstand zwischen zwei Grafiken (Sekunden)
+    max_per_minute: float = 8.0
 
 
 class Size(BaseModel):
@@ -135,6 +152,8 @@ class Config(BaseModel):
     llm: LLM = LLM()
     graphics: Graphics = Graphics()
     sfx: SFX = SFX()
+    images: Images = Images()
+    maps: Maps = Maps()
     render: Render = Render()
 
 

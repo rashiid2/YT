@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .edl import GraphicCue, SoundCue
+from .edl import GraphicCue, Segment, SoundCue
 from .ffmpeg import run
 from .log import get_logger
 
@@ -21,6 +21,12 @@ _RECIPES: dict[str, list[str]] = {
     "pop": ["-f", "lavfi", "-i",
             "aevalsrc='0.9*sin(2*PI*(260+700*exp(-35*t))*t)*exp(-22*t)':s=48000:d=0.16"],
     "click": ["-f", "lavfi", "-i", "aevalsrc='0.6*sin(2*PI*2400*t)*exp(-140*t)':s=48000:d=0.05"],
+    "ping": ["-f", "lavfi", "-i",
+             "aevalsrc='0.5*(sin(2*PI*1320*t)+0.6*sin(2*PI*1980*t)+0.3*sin(2*PI*2640*t))*exp(-9*t)':s=48000:d=0.6"],
+    "shutter": ["-f", "lavfi", "-i", "anoisesrc=color=white:duration=0.14:amplitude=0.8",
+                "-af", "highpass=f=1500,volume='if(lt(t,0.03),1,if(lt(t,0.07),0.15,if(lt(t,0.1),0.9,0.1)))':eval=frame,"
+                       "afade=t=out:st=0.09:d=0.05"],
+    "thump": ["-f", "lavfi", "-i", "aevalsrc='0.9*sin(2*PI*(55+90*exp(-25*t))*t)*exp(-14*t)':s=48000:d=0.3"],
 }
 
 
@@ -36,10 +42,21 @@ def sfx_file(name: str, user_dir: Path, cache_dir: Path) -> Path:
     return out
 
 
-def plan_sfx(graphics: list[GraphicCue], user_dir: Path, cache_dir: Path, gain_db: float) -> list[SoundCue]:
-    """Passende Sounds zu jeder Grafik (Timing wie die Animationen in graphics/src)."""
+def plan_sfx(graphics: list[GraphicCue], user_dir: Path, cache_dir: Path, gain_db: float,
+             segments: list[Segment] | None = None) -> list[SoundCue]:
+    """Passende Sounds zu jeder Grafik (Timing wie die Animationen in graphics/src) und zu Zooms."""
     cues: list[SoundCue] = []
     fps = 30
+
+    def add(name: str, t: float, gain: float) -> None:
+        cues.append(SoundCue(file=sfx_file(name, user_dir, cache_dir), start=max(0.0, t), gain_db=gain))
+
+    # dezenter Bass-Punch bei jedem Reinzoomen
+    pos = 0.0
+    for seg in segments or []:
+        if seg.zoom > 1.0 and pos > 0:
+            add("thump", pos, gain_db - 8)
+        pos += seg.duration
     for g in graphics:
         if g.kind == "KineticText":
             for i, _ in enumerate(g.props.get("words", [])):
@@ -54,6 +71,20 @@ def plan_sfx(graphics: list[GraphicCue], user_dir: Path, cache_dir: Path, gain_d
             for i, _ in enumerate(items):
                 cues.append(SoundCue(file=sfx_file("click", user_dir, cache_dir),
                                      start=g.start + (6 + i * stagger) / fps, gain_db=gain_db - 4))
+        elif g.kind == "MapCard":
+            frames = round(g.duration * fps)
+            has_route = "from" in g.props
+            route_end = round(frames * 0.42)
+            zoom_start = route_end + 6 if has_route else 10
+            add("whoosh", g.start - 0.2, gain_db)
+            if has_route:
+                add("ping", g.start + (route_end - 4) / fps, gain_db - 2)
+                add("whoosh", g.start + zoom_start / fps, gain_db - 4)
+            for i, _ in enumerate(g.props.get("pins", [])):
+                add("pop", g.start + (zoom_start + 24 + i * 8) / fps, gain_db - 3)
+        elif g.kind == "ImageCard":
+            add("whoosh", g.start - 0.2, gain_db - 2)
+            add("shutter", g.start + 2 / fps, gain_db - 2)
         elif g.kind == "BadgeCard":
             cues.append(SoundCue(file=sfx_file("whoosh", user_dir, cache_dir), start=max(0, g.start - 0.2),
                                  gain_db=gain_db - 3))

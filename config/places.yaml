@@ -1,0 +1,13 @@
+# Orte für animierte Karten (Name: [Breitengrad, Längengrad]).
+# Neue Orte einfach ergänzen – Koordinaten z. B. per Rechtsklick in Google Maps kopieren.
+# Mit (ca.) markierte Orte sind ungefähr gesetzt und sollten mal korrigiert werden.
+Fulda: [50.5558, 9.6808]
+Köln: [50.9413, 6.9583]
+Kölner Dom: [50.9413, 6.9583]
+EVO Land: [50.9385, 6.9395]            # (ca.) Köln Innenstadt
+Nhas City Chicken: [50.9335, 6.9460]   # (ca.) Köln Innenstadt
+Berlin: [52.5200, 13.4050]
+Hamburg: [53.5511, 9.9937]
+München: [48.1351, 11.5820]
+Frankfurt: [50.1109, 8.6821]
+Düsseldorf: [51.2277, 6.7735]
