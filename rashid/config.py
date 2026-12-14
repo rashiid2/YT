@@ -25,6 +25,8 @@ class Transcription(BaseModel):
     mlx_model: str = "mlx-community/whisper-large-v3-turbo"
     faster_whisper_model: str = "large-v3-turbo"
     initial_prompt: str = ""
+    vocabulary: list[str] = Field(default_factory=list)
+    corrections: dict[str, str] = Field(default_factory=dict)
 
 
 class Cutting(BaseModel):
@@ -70,6 +72,14 @@ class Music(BaseModel):
     fade_out: float = 2.0
 
 
+class Zoom(BaseModel):
+    enabled: bool = True
+    punch_in: float = 1.12
+    min_segment: float = 1.2
+    max_face_height: float = 0.62
+    face_sample_fps: float = 2.0
+
+
 class Size(BaseModel):
     width: int
     height: int
@@ -93,6 +103,7 @@ class Config(BaseModel):
     cutting: Cutting = Cutting()
     captions: Captions = Captions()
     music: Music = Music()
+    zoom: Zoom = Zoom()
     render: Render = Render()
 
 

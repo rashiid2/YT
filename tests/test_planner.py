@@ -51,3 +51,12 @@ def test_words_are_mapped_to_output_timeline():
     assert [c.text for c in caps] == ["Hallo", "Leute"]
     first_len = segs[0].duration
     assert abs(caps[1].start - (first_len + 0.05)) < 1e-6
+
+
+def test_corrections_merge_multiword_and_keep_punctuation():
+    from rashid.vocab import apply_corrections
+
+    words = [w("nach", 0.0, 0.2), w("Ivo", 0.3, 0.5), w("Land,", 0.5, 0.8), w("Blog", 1.0, 1.2)]
+    out = apply_corrections(words, {"Ivo Land": "EVO Land", "blog": "Vlog"})
+    assert [x.text for x in out] == ["nach", "EVO Land,", "Vlog"]
+    assert out[1].start == 0.3 and out[1].end == 0.8

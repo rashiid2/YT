@@ -5,6 +5,8 @@ description = "Rashid – lokaler KI-Videoschnitt-Agent für YouTube-Longs und S
 requires-python = ">=3.11"
 dependencies = [
   "pydantic>=2.6",
+  "opencv-python-headless>=4.8,<5",  # Gesichtserkennung (Haar-Cascades sind in 4.x enthalten)
+  "numpy>=1.26",
   "PyYAML>=6.0",
 ]
 

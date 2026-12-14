@@ -1,0 +1,7 @@
+# Kopiere nach config/local.yaml – deine persönlichen Einstellungen (überschreiben default.yaml).
+transcription:
+  vocabulary: [Vlog, Digga, Bro]
+  corrections:
+    "Ivo Land": "Evoland"
+    "Evo Land": "Evoland"
+    "Blog": "Vlog"

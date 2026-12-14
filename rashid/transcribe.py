@@ -14,6 +14,7 @@ from pathlib import Path
 from .config import Transcription
 from .edl import Word
 from .log import get_logger
+from .vocab import apply_corrections, build_prompt
 
 log = get_logger("transcribe")
 
@@ -42,7 +43,7 @@ def _transcribe_mlx(audio: Path, cfg: Transcription) -> list[Word]:
         path_or_hf_repo=cfg.mlx_model,
         language=cfg.language,
         word_timestamps=True,
-        initial_prompt=cfg.initial_prompt or None,
+        initial_prompt=build_prompt(cfg.initial_prompt, cfg.vocabulary) or None,
         condition_on_previous_text=False,
     )
     return [
@@ -74,7 +75,7 @@ def _transcribe_faster_whisper(audio: Path, cfg: Transcription) -> list[Word]:
         _load_wav(audio),
         language=cfg.language,
         word_timestamps=True,
-        initial_prompt=cfg.initial_prompt or None,
+        initial_prompt=build_prompt(cfg.initial_prompt, cfg.vocabulary) or None,
         condition_on_previous_text=False,
     )
     return [
@@ -87,7 +88,8 @@ def transcribe(audio: Path, cfg: Transcription, cache: Path) -> list[Word]:
     """Transkribiert ``audio`` und cacht das Ergebnis als JSON unter ``cache``."""
     if cache.exists():
         log.info("Transkript aus Cache: %s", cache.name)
-        return [Word.model_validate(w) for w in json.loads(cache.read_text(encoding="utf-8"))]
+        words = [Word.model_validate(w) for w in json.loads(cache.read_text(encoding="utf-8"))]
+        return apply_corrections(words, cfg.corrections)
 
     backend = _pick_backend(cfg)
     log.info("Transkribiere %s mit %s …", audio.name, backend)
@@ -100,4 +102,4 @@ def transcribe(audio: Path, cfg: Transcription, cache: Path) -> list[Word]:
     log.info("%d Wörter erkannt", len(words))
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps([w.model_dump() for w in words], ensure_ascii=False, indent=1), encoding="utf-8")
-    return words
+    return apply_corrections(words, cfg.corrections)

@@ -23,6 +23,9 @@ class Segment(BaseModel):
     source: Path
     src_in: float
     src_out: float
+    zoom: float = 1.0           # 1.0 = Originalausschnitt, 1.12 = 12 % reingezoomt
+    focus_x: float = 0.5        # Bildmittelpunkt des Zooms (normiert, meist das Gesicht)
+    focus_y: float = 0.45
 
     @property
     def duration(self) -> float:

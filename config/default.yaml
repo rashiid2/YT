@@ -13,6 +13,10 @@ transcription:
   faster_whisper_model: large-v3-turbo
   # Bringt Whisper dazu, Füllwörter mitzuschreiben statt sie wegzuglätten.
   initial_prompt: "Ähm, also, äh, hmm, ich mein so, bro, i guess, maybe, keine Ahnung, ähm."
+  # Namen und Begriffe, die Whisper richtig schreiben soll (in config/local.yaml ergänzen)
+  vocabulary: []
+  # Feste Korrekturen nach der Transkription: "falsch erkannt": "richtig"
+  corrections: {}
 
 cutting:
   # Wörter, die rausgeschnitten werden (kleingeschrieben, ohne Satzzeichen).
@@ -59,6 +63,13 @@ music:
   duck_release_ms: 400
   fade_in: 1.0
   fade_out: 2.0
+
+zoom:
+  enabled: true
+  punch_in: 1.12           # Zoomstufe nach jedem zweiten Schnitt
+  min_segment: 1.2         # kürzere Abschnitte wechseln die Zoomstufe nicht
+  max_face_height: 0.62    # Gesicht darf nach dem Zoom höchstens so viel der Bildhöhe füllen
+  face_sample_fps: 2.0
 
 render:
   encoder: auto            # auto | videotoolbox | x264

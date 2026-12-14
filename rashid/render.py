@@ -76,6 +76,36 @@ def _geometry(info: MediaInfo, fmt: str, w: int, h: int) -> str:
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
 
 
+def _zoom_filter(run: "_Run", info: MediaInfo, w: int, h: int, fps: int) -> str | None:
+    """Zoom pro Abschnitt via zoompan (Zeit = Run-lokale Ausgabezeit).
+
+    Nur wenn Quelle und Ziel dasselbe Seitenverhältnis haben (z. B. 16:9 → 16:9).
+    """
+    sw, sh = info.display_size
+    if abs(sw / sh - w / h) > 0.01 or all(s.zoom <= 1.0 for s in run.segments):
+        return None
+    half = 0.5 / fps
+    z_terms, x_terms, y_terms = [], [], []
+    t = 0.0
+    for s in run.segments:
+        a, b = t - half, t + s.duration - half
+        t += s.duration
+        z = max(1.0, s.zoom)
+        if z == 1.0:
+            continue
+        crop_w, crop_h = sw / z, sh / z
+        x = min(max(s.focus_x * sw - crop_w / 2, 0.0), sw - crop_w)
+        y = min(max(s.focus_y * sh - crop_h * 0.45, 0.0), sh - crop_h)
+        cond = f"between(it,{a:.6f},{b:.6f})"
+        z_terms.append(f"{cond}*{z - 1:.4f}")
+        x_terms.append(f"{cond}*{x:.1f}")
+        y_terms.append(f"{cond}*{y:.1f}")
+    if not z_terms:
+        return None
+    return (f"zoompan=z='1+{'+'.join(z_terms)}':x='{'+'.join(x_terms)}':y='{'+'.join(y_terms)}'"
+            f":d=1:s={w}x{h}:fps={fps},setsar=1")
+
+
 def _escape_filter_path(path: Path) -> str:
     s = str(path.resolve()).replace("\\", "/")
     return s.replace(":", r"\:").replace("'", r"\'").replace(",", r"\,")
@@ -106,9 +136,10 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None) ->
         info = infos.setdefault(run_.source, probe(run_.source))
         args += [*hwaccel, "-ss", f"{run_.start:.4f}", "-t", f"{run_.end - run_.start + 0.5:.4f}",
                  "-i", str(run_.source)]
+        geometry = _zoom_filter(run_, info, w, h, fps) or _geometry(info, edl.format, w, h)
         chains.append(
             f"[{i}:v:{info.video_index}]fps={fps},select='{_select_expr(run_, 0.5 / fps)}',setpts=N/{fps}/TB,"
-            f"{_geometry(info, edl.format, w, h)},format=yuv420p[v{i}]"
+            f"{geometry},format=yuv420p[v{i}]"
         )
         chains.append(
             f"[{i}:a:0]aresample={_SR},aformat=channel_layouts=stereo,asetnsamples=n=64,"

@@ -8,12 +8,14 @@ from pathlib import Path
 from .captions import write_ass
 from .config import Config
 from .edl import EDL, Segment, Word
+from .faces import FaceSample, track_faces
 from .ingest import clip_id, collect_inputs, extract_audio, probe_all
 from .log import get_logger
 from .music import load_library, plan_music
 from .planner import map_words_to_output, plan_from_silence, plan_from_words
 from .render import render
 from .transcribe import transcribe
+from .zoom import plan_zooms
 
 log = get_logger("pipeline")
 
@@ -55,6 +57,12 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     total_out = sum(s.duration for s in segments)
     log.info("Gesamt: %.1f s Rohmaterial → %.1f s (%.0f %% gekürzt)", total_in, total_out,
              100 * (1 - total_out / total_in) if total_in else 0)
+
+    if "long" in opts.formats and cfg.zoom.enabled:
+        faces: dict[Path, list[FaceSample]] = {
+            info.path: track_faces(info, work / "faces", cfg.zoom.face_sample_fps) for info in infos
+        }
+        plan_zooms(segments, faces, cfg.zoom)
 
     captions = map_words_to_output(segments, words_by_source, cfg.cutting.filler_words)
 
