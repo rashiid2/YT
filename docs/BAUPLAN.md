@@ -189,7 +189,7 @@ Jede Phase liefert etwas, das Rashid sofort benutzen kann.
 
 ---
 
-## 7. Offene Fragen an Rashid
+## 7. Offene Fragen an Rashid (beantwortet 2026-12-14: 16 GB RAM, kein D-Log, kein HDR)
 
 1. **Wie viel Arbeitsspeicher hat das MacBook Air M4?** (16, 24 oder 32 GB) – entscheidet, welches lokale
    LLM und Bildmodell flüssig laufen.

@@ -1,0 +1,68 @@
+# Rashid – Standard-Konfiguration. Eigene Werte in config/local.yaml überschreiben
+# (wird automatisch geladen und tief mit dieser Datei zusammengeführt).
+
+paths:
+  work_dir: work          # Cache (Audio, Transkripte, EDLs)
+  output_dir: output
+  music_dir: library/music
+
+transcription:
+  backend: auto           # auto | mlx | faster-whisper
+  language: de
+  mlx_model: mlx-community/whisper-large-v3-turbo
+  faster_whisper_model: large-v3-turbo
+  # Bringt Whisper dazu, Füllwörter mitzuschreiben statt sie wegzuglätten.
+  initial_prompt: "Ähm, also, äh, hmm, ich mein so, bro, i guess, maybe, keine Ahnung, ähm."
+
+cutting:
+  # Wörter, die rausgeschnitten werden (kleingeschrieben, ohne Satzzeichen).
+  # Englische Füllwörter wie "bro" bleiben absichtlich drin: Stil von Rashid.
+  filler_words: [äh, ähm, ähhm, öhm, öh, ehm, hm, hmm, hmmm, mhm, uh, uhm, um, ah]
+  max_pause: 0.30          # Pausen darüber werden gekürzt (Sekunden)
+  pad_before: 0.06         # Luft vor dem ersten Wort eines Abschnitts
+  pad_after: 0.10          # Luft nach dem letzten Wort
+  min_segment: 0.25        # kürzere Schnipsel werden verworfen
+  audio_fade: 0.012        # Mini-Fade an jedem Schnitt gegen Knackser
+  # Fallback ohne Transkript: Stille-Erkennung per FFmpeg
+  silence_db: -35
+  silence_min: 0.35
+
+captions:
+  enabled: true
+  max_words: 3             # Wörter pro Untertitel-Einblendung
+  max_chars: 18
+  font: "Arial Black"
+  uppercase: false
+  color: "&H00FFFFFF"      # ASS-Farben: &HAABBGGRR
+  highlight_color: "&H0000E5FF"   # aktuelles Wort (gelb)
+  outline_color: "&H00000000"
+  outline: 6
+  shadow: 2
+  pop_ms: 90               # kurzer Pop-Effekt beim Erscheinen
+  # Größe/Position relativ zur Bildhöhe
+  short_size: 0.055
+  short_margin_v: 0.30
+  long_size: 0.065
+  long_margin_v: 0.08
+
+music:
+  enabled: true
+  default_mood: nostalgic
+  volume_db: -16           # Grundlautstärke der Musik
+  duck_threshold: 0.03     # Sidechain: ab wann die Stimme die Musik drückt
+  duck_ratio: 8
+  duck_attack_ms: 20
+  duck_release_ms: 400
+  fade_in: 1.0
+  fade_out: 2.0
+
+render:
+  encoder: auto            # auto | videotoolbox | x264
+  fps: 30
+  long:  {width: 1920, height: 1080}
+  short: {width: 1080, height: 1920}
+  videotoolbox_bitrate: "16M"
+  x264_crf: 20
+  x264_preset: medium
+  audio_bitrate: "192k"
+  loudness_lufs: -14

@@ -1,0 +1,99 @@
+"""Kommandozeile: `rashid edit`, `rashid render`, `rashid music`."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from .config import load_config
+from .log import get_logger, setup_logging
+
+log = get_logger("cli")
+
+
+def _cmd_edit(args: argparse.Namespace) -> None:
+    from .pipeline import EditOptions, edit
+
+    cfg = load_config(args.config)
+    formats = ("long", "short") if args.format == "both" else (args.format,)
+    outputs = edit(args.inputs, cfg, EditOptions(
+        formats=formats, name=args.name, mood=args.mood, music=not args.no_music,
+        captions=not args.no_captions, use_transcript=not args.no_transcript,
+    ))
+    for out in outputs:
+        print(out)
+
+
+def _cmd_render(args: argparse.Namespace) -> None:
+    from .config import REPO_ROOT
+    from .edl import EDL
+    from .pipeline import render_edl
+
+    cfg = load_config(args.config)
+    edl = EDL.load(args.edl)
+    output = args.output or args.edl.with_name(args.edl.name.replace(".edl.json", "") + ".mp4")
+    work = cfg.paths.work_dir if cfg.paths.work_dir.is_absolute() else REPO_ROOT / cfg.paths.work_dir
+    print(render_edl(edl, cfg, output, work, captions=not args.no_captions))
+
+
+def _cmd_music(args: argparse.Namespace) -> None:
+    from .config import REPO_ROOT
+    from .music import load_library
+
+    cfg = load_config(args.config)
+    music_dir = cfg.paths.music_dir if cfg.paths.music_dir.is_absolute() else REPO_ROOT / cfg.paths.music_dir
+    tracks = load_library(music_dir, cfg.music)
+    if not tracks:
+        print(f"Keine Tracks in {music_dir}")
+    for t in tracks:
+        print(f"{t.file.name:40s} {t.duration:7.1f} s  Stimmung: {', '.join(t.moods)}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="rashid", description="Rashid – lokaler KI-Videoschnitt-Agent")
+    p.add_argument("-v", "--verbose", action="store_true", help="Debug-Ausgaben")
+    p.add_argument("--config", type=Path, help="zusätzliche YAML-Konfiguration")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    e = sub.add_parser("edit", help="Rohclips automatisch schneiden und rendern")
+    e.add_argument("inputs", nargs="+", type=Path, help="Videodateien oder Ordner (in Aufnahme-Reihenfolge)")
+    e.add_argument("--format", choices=["long", "short", "both"], default="both")
+    e.add_argument("--name", help="Name der Ausgabedateien")
+    e.add_argument("--mood", help="Musik-Stimmung, z. B. nostalgic oder hype")
+    e.add_argument("--no-music", action="store_true")
+    e.add_argument("--no-captions", action="store_true")
+    e.add_argument("--no-transcript", action="store_true",
+                   help="ohne Whisper nur nach Stille schneiden (keine Untertitel, keine Füllwörter)")
+    e.set_defaults(func=_cmd_edit)
+
+    r = sub.add_parser("render", help="eine (ggf. von Hand angepasste) EDL neu rendern")
+    r.add_argument("edl", type=Path)
+    r.add_argument("-o", "--output", type=Path)
+    r.add_argument("--no-captions", action="store_true")
+    r.set_defaults(func=_cmd_render)
+
+    m = sub.add_parser("music", help="Musikbibliothek anzeigen")
+    m.set_defaults(func=_cmd_music)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    setup_logging(args.verbose)
+    try:
+        args.func(args)
+    except KeyboardInterrupt:
+        log.error("Abgebrochen")
+        return 130
+    except Exception as exc:  # noqa: BLE001 – Top-Level: saubere Fehlermeldung statt Traceback
+        if args.verbose:
+            log.exception("Fehler")
+        else:
+            log.error("%s", exc)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

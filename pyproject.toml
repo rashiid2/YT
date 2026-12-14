@@ -1,0 +1,26 @@
+[project]
+name = "rashid"
+version = "0.1.0"
+description = "Rashid – lokaler KI-Videoschnitt-Agent für YouTube-Longs und Shorts"
+requires-python = ">=3.11"
+dependencies = [
+  "pydantic>=2.6",
+  "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+# Apple Silicon (empfohlen auf dem MacBook): schnellste lokale Transkription
+mac = ["mlx-whisper>=0.4"]
+# Plattformunabhängiger Fallback (CPU)
+cpu = ["faster-whisper>=1.0"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+rashid = "rashid.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["rashid*"]

@@ -1,0 +1,175 @@
+"""Renderer: setzt eine EDL in einem einzigen FFmpeg-Durchlauf um.
+
+Strategie (performant, kein Frame-Loop in Python):
+- Aufeinanderfolgende Abschnitte derselben Quelle bilden einen "Run" mit eigenem
+  Input (schneller Seek per ``-ss``). Pro Run wählen ``select``/``aselect`` die
+  behaltenen Bereiche aus – ein Decoder, kein Puffern zwischen Abschnitten.
+- Schnittgrenzen liegen auf dem Frame-Raster, Audio wird in ~1,3-ms-Blöcken gewählt
+  → Bild und Ton bleiben auch nach hunderten Schnitten synchron.
+- Untertitel per libass, Musik mit Sidechain-Ducking, Lautheit nach EBU R128.
+- Encoding über VideoToolbox (Apple Silicon), sonst libx264.
+"""
+
+from __future__ import annotations
+
+import platform
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .config import Config
+from .edl import EDL, Segment
+from .ffmpeg import MediaInfo, available_encoders, probe, run
+from .log import get_logger
+
+log = get_logger("render")
+
+_SR = 48000
+
+
+@dataclass
+class _Run:
+    source: Path
+    start: float
+    end: float
+    segments: list[Segment] = field(default_factory=list)
+
+
+def snap_to_frames(edl: EDL, fps: int) -> None:
+    """Rundet Schnittpunkte auf das Frame-Raster (Voraussetzung für A/V-Sync)."""
+    for s in edl.segments:
+        s.src_in = round(s.src_in * fps) / fps
+        s.src_out = round(s.src_out * fps) / fps
+    edl.segments = [s for s in edl.segments if s.src_out > s.src_in]
+
+
+def _runs(segments: list[Segment]) -> list[_Run]:
+    runs: list[_Run] = []
+    for s in segments:
+        cur = runs[-1] if runs else None
+        if cur and cur.source == s.source and s.src_in >= cur.end:
+            cur.segments.append(s)
+            cur.end = s.src_out
+        else:
+            runs.append(_Run(s.source, s.src_in, s.src_out, [s]))
+    return runs
+
+
+def _select_expr(run: _Run, shift: float = 0.0) -> str:
+    """Halboffene Intervalle [in, out) relativ zum Run-Start.
+
+    Für Video wird um einen halben Frame verschoben, damit Rundungen in den
+    Zeitstempeln nie einen Frame zu viel oder zu wenig auswählen.
+    """
+    eps = 1e-6
+    parts = [f"between(t,{s.src_in - run.start - shift:.6f},{s.src_out - run.start - shift - eps:.6f})"
+             for s in run.segments]
+    return "+".join(parts)
+
+
+def _geometry(info: MediaInfo, fmt: str, w: int, h: int) -> str:
+    sw, sh = info.display_size
+    if fmt == "short" and sw > sh:
+        # Querformat → 9:16: Mitte ausschneiden (Phase 2: folgt dem Gesicht)
+        crop_w = int(sh * w / h) // 2 * 2
+        return f"crop={crop_w}:{sh}:(iw-{crop_w})/2:0,scale={w}:{h}:flags=lanczos,setsar=1"
+    return (f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
+
+
+def _escape_filter_path(path: Path) -> str:
+    s = str(path.resolve()).replace("\\", "/")
+    return s.replace(":", r"\:").replace("'", r"\'").replace(",", r"\,")
+
+
+def _encoder_args(cfg: Config) -> list[str]:
+    enc = cfg.render.encoder
+    if enc == "auto":
+        enc = "videotoolbox" if "h264_videotoolbox" in available_encoders() else "x264"
+    if enc == "videotoolbox":
+        return ["-c:v", "h264_videotoolbox", "-b:v", cfg.render.videotoolbox_bitrate,
+                "-profile:v", "high", "-pix_fmt", "yuv420p"]
+    return ["-c:v", "libx264", "-crf", str(cfg.render.x264_crf), "-preset", cfg.render.x264_preset,
+            "-profile:v", "high", "-pix_fmt", "yuv420p"]
+
+
+def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None) -> list[str]:
+    size = cfg.render.long if edl.format == "long" else cfg.render.short
+    w, h, fps = size.width, size.height, cfg.render.fps
+    snap_to_frames(edl, fps)
+    runs = _runs(edl.segments)
+    infos: dict[Path, MediaInfo] = {}
+
+    hwaccel = ["-hwaccel", "videotoolbox"] if platform.system() == "Darwin" else []
+    args: list[str] = ["ffmpeg", "-hide_banner", "-y", "-loglevel", "error", "-stats"]
+    chains: list[str] = []
+    for i, run_ in enumerate(runs):
+        info = infos.setdefault(run_.source, probe(run_.source))
+        args += [*hwaccel, "-ss", f"{run_.start:.4f}", "-t", f"{run_.end - run_.start + 0.5:.4f}",
+                 "-i", str(run_.source)]
+        chains.append(
+            f"[{i}:v:{info.video_index}]fps={fps},select='{_select_expr(run_, 0.5 / fps)}',setpts=N/{fps}/TB,"
+            f"{_geometry(info, edl.format, w, h)},format=yuv420p[v{i}]"
+        )
+        chains.append(
+            f"[{i}:a:0]aresample={_SR},aformat=channel_layouts=stereo,asetnsamples=n=64,"
+            f"aselect='{_select_expr(run_)}',asetpts=N/SR/TB[a{i}]"
+        )
+    n = len(runs)
+    concat_in = "".join(f"[v{i}][a{i}]" for i in range(n))
+    chains.append(f"{concat_in}concat=n={n}:v=1:a=1[vcat][voice]")
+
+    video_out = "[vcat]"
+    if ass_file is not None:
+        chains.append(f"[vcat]ass=filename='{_escape_filter_path(ass_file)}'[vsub]")
+        video_out = "[vsub]"
+
+    duration = edl.duration
+    audio_out = "[voice]"
+    if edl.music:
+        mcfg = cfg.music
+        music_labels = []
+        for k, cue in enumerate(edl.music):
+            idx = n + k
+            args += ["-i", str(cue.track)]
+            length = max(0.1, duration - cue.start)
+            chains.append(
+                f"[{idx}:a:0]aresample={_SR},aformat=channel_layouts=stereo,"
+                f"atrim=start={cue.offset:.3f}:duration={length:.3f},asetpts=PTS-STARTPTS,"
+                f"afade=t=in:d={mcfg.fade_in},volume={cue.volume_db}dB,"
+                f"adelay={int(cue.start * 1000)}:all=1[m{k}]"
+            )
+            music_labels.append(f"[m{k}]")
+        if len(music_labels) > 1:
+            chains.append(f"{''.join(music_labels)}amix=inputs={len(music_labels)}:normalize=0:"
+                          f"duration=longest[mus]")
+        else:
+            chains.append(f"{music_labels[0]}anull[mus]")
+        fade_st = max(0.0, duration - mcfg.fade_out)
+        chains.append("[voice]asplit=2[vmix][vkey]")
+        chains.append(
+            f"[mus][vkey]sidechaincompress=threshold={mcfg.duck_threshold}:ratio={mcfg.duck_ratio}:"
+            f"attack={mcfg.duck_attack_ms}:release={mcfg.duck_release_ms},"
+            f"afade=t=out:st={fade_st:.3f}:d={mcfg.fade_out}[duck]"
+        )
+        chains.append("[vmix][duck]amix=inputs=2:normalize=0:duration=first[mix]")
+        audio_out = "[mix]"
+    chains.append(f"{audio_out}loudnorm=I={cfg.render.loudness_lufs}:TP=-1.5:LRA=11,"
+                  f"aresample={_SR}[aout]")
+
+    args += ["-filter_complex", ";".join(chains), "-map", video_out, "-map", "[aout]",
+             *_encoder_args(cfg), "-r", str(fps), "-c:a", "aac", "-b:a", cfg.render.audio_bitrate,
+             "-t", f"{duration:.3f}", "-movflags", "+faststart", str(output)]
+    return args
+
+
+def render(edl: EDL, cfg: Config, output: Path, ass_file: Path | None) -> Path:
+    if not edl.segments:
+        raise ValueError("EDL enthält keine Abschnitte – nichts zu rendern")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    tmp = output.with_name(output.stem + ".part" + output.suffix)
+    cmd = build_command(edl, cfg, tmp, ass_file)
+    log.info("Rendere %s (%s, %.1f s, %d Schnitte) …", output.name, edl.format, edl.duration, len(edl.segments))
+    run(cmd)
+    tmp.replace(output)
+    log.info("Fertig: %s", output)
+    return output

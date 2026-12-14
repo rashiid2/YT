@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+work/
+output/
+library/**/*
+!library/**/
+!library/music/music.example.yaml
+.DS_Store

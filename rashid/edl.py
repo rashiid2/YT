@@ -1,0 +1,56 @@
+"""EDL (Edit Decision List): der zentrale Vertrag zwischen Analyse und Renderer.
+
+Alle Zeiten in Sekunden. ``Segment.src_*`` bezieht sich auf die Quelldatei,
+Untertitel-Wörter tragen bereits Zeiten auf der *Ausgabe*-Timeline.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Word(BaseModel):
+    text: str
+    start: float
+    end: float
+    prob: float = 1.0
+
+
+class Segment(BaseModel):
+    source: Path
+    src_in: float
+    src_out: float
+
+    @property
+    def duration(self) -> float:
+        return self.src_out - self.src_in
+
+
+class MusicCue(BaseModel):
+    track: Path
+    start: float = 0.0          # Startzeit auf der Ausgabe-Timeline
+    offset: float = 0.0         # ab welcher Sekunde im Track
+    volume_db: float = -16
+
+
+class EDL(BaseModel):
+    version: int = 1
+    format: Literal["long", "short"]
+    segments: list[Segment]
+    captions: list[Word] = Field(default_factory=list)
+    music: list[MusicCue] = Field(default_factory=list)
+
+    @property
+    def duration(self) -> float:
+        return sum(s.duration for s in self.segments)
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(self.model_dump_json(indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: Path) -> "EDL":
+        return cls.model_validate_json(path.read_text(encoding="utf-8"))

@@ -1,0 +1,123 @@
+"""Konfiguration laden (YAML) und typisiert validieren."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, Field
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG = REPO_ROOT / "config" / "default.yaml"
+LOCAL_CONFIG = REPO_ROOT / "config" / "local.yaml"
+
+
+class Paths(BaseModel):
+    work_dir: Path = Path("work")
+    output_dir: Path = Path("output")
+    music_dir: Path = Path("library/music")
+
+
+class Transcription(BaseModel):
+    backend: Literal["auto", "mlx", "faster-whisper"] = "auto"
+    language: str = "de"
+    mlx_model: str = "mlx-community/whisper-large-v3-turbo"
+    faster_whisper_model: str = "large-v3-turbo"
+    initial_prompt: str = ""
+
+
+class Cutting(BaseModel):
+    filler_words: list[str] = Field(default_factory=list)
+    max_pause: float = 0.30
+    pad_before: float = 0.06
+    pad_after: float = 0.10
+    min_segment: float = 0.25
+    audio_fade: float = 0.012
+    silence_db: float = -35
+    silence_min: float = 0.35
+
+
+class Captions(BaseModel):
+    enabled: bool = True
+    max_words: int = 3
+    max_chars: int = 18
+    font: str = "Arial Black"
+    uppercase: bool = False
+    color: str = "&H00FFFFFF"
+    highlight_color: str = "&H0000E5FF"
+    outline_color: str = "&H00000000"
+    outline: int = 6
+    shadow: int = 2
+    pop_ms: int = 90
+    short_size: float = 0.055
+    short_margin_v: float = 0.30
+    long_size: float = 0.065
+    long_margin_v: float = 0.08
+
+
+class Music(BaseModel):
+    enabled: bool = True
+    default_mood: str = "nostalgic"
+    volume_db: float = -16
+    duck_threshold: float = 0.03
+    duck_ratio: float = 8
+    duck_attack_ms: float = 20
+    duck_release_ms: float = 400
+    fade_in: float = 1.0
+    fade_out: float = 2.0
+
+
+class Size(BaseModel):
+    width: int
+    height: int
+
+
+class Render(BaseModel):
+    encoder: Literal["auto", "videotoolbox", "x264"] = "auto"
+    fps: int = 30
+    long: Size = Size(width=1920, height=1080)
+    short: Size = Size(width=1080, height=1920)
+    videotoolbox_bitrate: str = "16M"
+    x264_crf: int = 20
+    x264_preset: str = "medium"
+    audio_bitrate: str = "192k"
+    loudness_lufs: float = -14
+
+
+class Config(BaseModel):
+    paths: Paths = Paths()
+    transcription: Transcription = Transcription()
+    cutting: Cutting = Cutting()
+    captions: Captions = Captions()
+    music: Music = Music()
+    render: Render = Render()
+
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    with path.open(encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"Konfigurationsdatei {path} muss ein YAML-Mapping enthalten")
+    return data
+
+
+def load_config(extra: Path | None = None) -> Config:
+    """Lädt default.yaml, dann config/local.yaml (falls vorhanden), dann ``extra``."""
+    data: dict[str, Any] = {}
+    for path in (DEFAULT_CONFIG, LOCAL_CONFIG, extra):
+        if path is not None and path.exists():
+            data = _deep_merge(data, _read_yaml(path))
+        elif path is extra and extra is not None:
+            raise FileNotFoundError(f"Konfigurationsdatei nicht gefunden: {extra}")
+    return Config.model_validate(data)

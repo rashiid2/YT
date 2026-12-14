@@ -1,0 +1,12 @@
+# Kopiere diese Datei nach music.yaml und trage deine Tracks ein.
+# Stimmungen frei wählbar; Rashid nimmt standardmäßig "nostalgic".
+# Ein Track nur mit "hype" wird ausschließlich bei sehr spannenden Stellen genutzt.
+tracks:
+  - file: track1.mp3
+    title: "Mein Lieblings-OST"
+    moods: [nostalgic, chill]
+    offset: 3.5        # Intro überspringen
+  - file: track3.mp3
+    title: "Nur für sehr spannende Stellen"
+    moods: [hype]
+    volume_db: -18
