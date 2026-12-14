@@ -155,7 +155,7 @@ export const MapCard: React.FC<MapCardProps> = ({title, from, to, pins = [], sid
             {pins.map((pin, i) => {
               const [px, py] = proj(pin.lon, pin.lat);
               const s = spring({frame: frame - zoomEnd - i * 8, fps, config: {damping: 11, stiffness: 190}});
-              const left = false; // Labels immer rechts, vertikal gestaffelt (passt in die Karte)
+              const left = px > tx + 1e-6; // Pins rechts vom Zentrum bekommen ihr Label links
               const dy = (i - (pins.length - 1) / 2) * 70; // Labels gestaffelt, damit nichts überlappt
               const dx = left ? -70 : 70;
               const lw = 20 + 15 * (pin.name.length + 2);
