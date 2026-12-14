@@ -3,13 +3,17 @@
 Lokaler, kostenloser Videoschnitt-Agent (macOS / Apple Silicon) für YouTube-Longs und Shorts.
 Architektur, Tech-Stack und Bau-Phasen: [docs/BAUPLAN.md](docs/BAUPLAN.md).
 
-## Stand: Phase 1 – "Clean Cut + Musik"
+## Was Rashid schon kann
 
 - Transkription mit Wort-Zeitstempeln (mlx-whisper auf dem Mac)
 - Füllwörter ("ähm", "äh", "hmm" …) und lange Pausen raus; englische Füllwörter wie "bro" bleiben
 - Wort-für-Wort-Untertitel im Shorts-Stil (aktuelles Wort gelb, Pop-Effekt)
 - Hintergrundmusik aus deiner Bibliothek, wird automatisch leiser, wenn du sprichst
-- Export 16:9 (1920×1080) und 9:16 (1080×1920), Hardware-Encoding über VideoToolbox
+- Punch-in-Zooms an Schnitten, automatisch aufs Gesicht zentriert
+- Motion Graphics im Creator-Stil (Glass-Karten, Listen, große animierte Wörter, Orts-Plaketten):
+  ein lokales Sprachmodell (Qwen3 über Ollama) entscheidet, was wann kommt, Remotion rendert es
+- Eigene Wortliste für Namen und feste Korrekturen (`config/local.yaml`, Vorlage `local.example.yaml`)
+- Export 16:9 (1920×1080, Standard) und 9:16 (1080×1920), Hardware-Encoding über VideoToolbox
 
 ## Einrichtung (einmalig)
 
@@ -35,6 +39,9 @@ rashid edit ~/Movies/DJI/ --mood funny --format both
 # EDL von Hand angepasst? Neu rendern ohne neue Analyse:
 rashid render output/vlog01_long.edl.json
 ```
+
+Grafiken ansehen und gestalten: `cd graphics && npm run studio` (öffnet Remotion Studio im Browser).
+Die Grafiken einer fertigen EDL stehen unter `"graphics"` und lassen sich dort von Hand ändern.
 
 Ergebnisse landen in `output/`, Zwischenstände (Audio, Transkripte, Untertitel) in `work/`.
 

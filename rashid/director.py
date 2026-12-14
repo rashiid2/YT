@@ -1,0 +1,164 @@
+"""Regie (LLM): entscheidet, welche Grafik wann kommt.
+
+Das lokale Sprachmodell bekommt das geschnittene Transkript als nummerierte Sätze
+und schlägt Grafiken vor. Python prüft und begrenzt die Vorschläge (Timing, Abstand,
+Anzahl, Textlänge) – das Modell darf nie das Video kaputt machen.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .config import Config
+from .edl import GraphicCue, Segment, Word
+from .llm import LLMError, chat_json
+from .log import get_logger
+
+log = get_logger("director")
+
+_SENT_END = (".", "!", "?", "…")
+
+
+@dataclass
+class Sentence:
+    idx: int
+    start: float
+    end: float
+    text: str
+
+
+def split_sentences(words: list[Word], max_gap: float = 0.8, max_words: int = 28) -> list[Sentence]:
+    sentences: list[Sentence] = []
+    cur: list[Word] = []
+    for i, w in enumerate(words):
+        cur.append(w)
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        if (nxt is None or w.text.endswith(_SENT_END) or nxt.start - w.end > max_gap
+                or len(cur) >= max_words):
+            sentences.append(Sentence(len(sentences) + 1, cur[0].start, cur[-1].end,
+                                      " ".join(x.text for x in cur)))
+            cur = []
+    return sentences
+
+
+SYSTEM = """Du bist der Motion-Designer eines deutschen YouTube-Vlogs (Stil: moderne Creator-Videos mit
+Glass-Karten und großen animierten Wörtern). Du bekommst das fertig geschnittene Transkript als
+nummerierte Sätze mit Startzeit. Wähle wenige, wirklich passende Stellen für Grafiken.
+
+Grafik-Typen:
+- "kinetic": 1–4 große Wörter neben der Person, für Pointen, starke Aussagen, Emotionen.
+  Felder: words (Liste, Großbuchstaben, aus dem Gesagten), accent (Index des wichtigsten Worts).
+- "list": Glass-Karte mit 2–5 Punkten, NUR wenn mehrere Dinge aufgezählt werden (Pläne, Schritte, Gründe).
+  Felder: title (max 3 Wörter), items (Liste aus {"icon": ein Emoji, "text": max 5 Wörter}),
+  until_sentence (Nummer des letzten Satzes der Aufzählung).
+- "badge": kleine Plakette für Ort, Person oder Thema, wenn es zum ersten Mal genannt wird.
+  Felder: icon (ein Emoji), label (max 3 Wörter), sublabel (optional, max 2 Wörter).
+
+Regeln:
+- Höchstens eine Grafik pro ca. 10 Sekunden, nie zwei direkt hintereinander.
+- "sentence" ist der Satz, in dem das Thema der Grafik BEGINNT. Bei "list" ist das der Satz mit dem
+  ersten Aufzählungspunkt, "until_sentence" der Satz mit dem letzten.
+- Aufzählungen ziehen sich oft über mehrere Sätze ("…, ansonsten…", "und dann…", "außerdem…").
+  Nimm ALLE Punkte bis zum Ende der Aufzählung auf.
+- Eine Liste enthält nur die aufgezählten Dinge selbst, ein Punkt pro Ding, keine Begrüßungen.
+  Der Titel fasst die Aufzählung zusammen (z. B. "Heute geplant", "Meine Gründe").
+- Nur Inhalte, die wirklich gesagt werden. Nichts erfinden. Eigennamen exakt übernehmen.
+- Kurze, knackige deutsche Texte. Jugendsprache des Sprechers ist ok.
+- Lieber 3 sehr gute Grafiken als 6 mittelmäßige.
+
+Beispiel:
+[4] (10.0s) Heute gehen wir erst ins Kino.
+[5] (12.5s) Danach essen wir Pizza und am Abend zocken wir noch.
+[6] (16.0s) Das wird legendär, Leute!
+→ {"graphics": [
+  {"type": "list", "sentence": 4, "until_sentence": 5, "title": "Heute geplant",
+   "items": [{"icon": "🎬", "text": "Kino"}, {"icon": "🍕", "text": "Pizza essen"}, {"icon": "🎮", "text": "Abends zocken"}]},
+  {"type": "kinetic", "sentence": 6, "words": ["DAS", "WIRD", "LEGENDÄR"], "accent": 2}]}
+
+Antworte ausschließlich mit JSON: {"graphics": [{"type": ..., "sentence": <Nummer>, ...}]}"""
+
+
+def _side_at(t: float, segments: list[Segment]) -> str:
+    """Grafik auf die Seite, auf der das Gesicht NICHT ist."""
+    pos = 0.0
+    for s in segments:
+        if pos <= t < pos + s.duration:
+            return "right" if s.focus_x < 0.5 else "left"
+        pos += s.duration
+    return "right"
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def to_cues(raw: dict, sentences: list[Sentence], segments: list[Segment], total: float,
+            cfg: Config) -> list[GraphicCue]:
+    by_idx = {s.idx: s for s in sentences}
+    cues: list[GraphicCue] = []
+    items = raw.get("graphics", []) if isinstance(raw, dict) else []
+    for g in sorted((g for g in items if isinstance(g, dict)), key=lambda g: int(g.get("sentence", 0) or 0)):
+        sent = by_idx.get(int(g.get("sentence", 0) or 0))
+        if sent is None:
+            continue
+        kind = g.get("type")
+        start = sent.start
+        if kind == "kinetic":
+            words = [str(w).upper()[:14] for w in (g.get("words") or []) if str(w).strip()][:4]
+            if not words:
+                continue
+            # Betontes Wort: das längste (Füllwörter wie "DER", "WIRD" sind nie die Pointe)
+            accent = max(range(len(words)), key=lambda i: len(words[i]))
+            dur = _clamp(sent.end - sent.start + 0.4, 1.6, 3.5)
+            cue = GraphicCue(kind="KineticText", start=start, duration=dur,
+                             props={"words": words, "accent": accent})
+        elif kind == "list":
+            entries = [
+                {"icon": str(i.get("icon", "•"))[:4], "text": str(i.get("text", ""))[:40]}
+                for i in (g.get("items") or []) if isinstance(i, dict) and str(i.get("text", "")).strip()
+            ][:5]
+            if len(entries) < 2:
+                continue
+            last = by_idx.get(int(g.get("until_sentence", sent.idx) or sent.idx), sent)
+            dur = _clamp(max(last.end, sent.end) - start + 0.8, 3.0, 15.0)
+            cue = GraphicCue(kind="ListCard", start=start, duration=dur,
+                             props={"title": str(g.get("title", ""))[:28], "items": entries})
+        elif kind == "badge":
+            label = str(g.get("label", "")).strip()[:28]
+            if not label:
+                continue
+            cue = GraphicCue(kind="BadgeCard", start=start, duration=3.0,
+                             props={"icon": str(g.get("icon", "📍"))[:4], "label": label,
+                                    "sublabel": str(g.get("sublabel", "") or "")[:20]})
+        else:
+            continue
+        cue.duration = min(cue.duration, max(0.0, total - cue.start))
+        if cue.duration < 1.2:
+            continue
+        if cues and cue.start < cues[-1].start + cues[-1].duration + 0.3:
+            continue  # keine Überlappung
+        if cues and cue.start - cues[-1].start < cfg.graphics.min_gap:
+            continue
+        cue.props["side"] = _side_at(cue.start + 0.2, segments)
+        cues.append(cue)
+    max_count = max(1, int(cfg.graphics.max_per_minute * total / 60 + 0.5))
+    return cues[:max_count]
+
+
+def plan_graphics(captions: list[Word], segments: list[Segment], total: float, cfg: Config) -> list[GraphicCue]:
+    if not (cfg.llm.enabled and cfg.graphics.enabled) or not captions:
+        return []
+    sentences = split_sentences(captions)
+    transcript = "\n".join(f"[{s.idx}] ({s.start:.1f}s) {s.text}" for s in sentences)
+    log.info("Regie: frage %s nach Grafiken für %d Sätze …", cfg.llm.model, len(sentences))
+    try:
+        raw = chat_json(SYSTEM, f"Videolänge: {total:.0f} Sekunden.\n\nTranskript:\n{transcript}", cfg.llm)
+    except LLMError as exc:
+        log.warning("Keine Grafiken: %s", exc)
+        return []
+    log.debug("LLM-Vorschlag: %s", raw)
+    cues = to_cues(raw, sentences, segments, total, cfg)
+    for c in cues:
+        log.info("Grafik %-11s ab %5.1f s (%.1f s): %s", c.kind, c.start, c.duration,
+                 {k: v for k, v in c.props.items() if k != "side"})
+    return cues

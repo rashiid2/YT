@@ -39,12 +39,22 @@ class MusicCue(BaseModel):
     volume_db: float = -30
 
 
+class GraphicCue(BaseModel):
+    """Motion-Graphic-Overlay (gerendert von Remotion, siehe graphics/)."""
+
+    kind: Literal["KineticText", "ListCard", "BadgeCard"]
+    start: float                # Ausgabe-Timeline
+    duration: float
+    props: dict = Field(default_factory=dict)  # Inhalt; "side" wird automatisch gesetzt
+
+
 class EDL(BaseModel):
     version: int = 1
     format: Literal["long", "short"]
     segments: list[Segment]
     captions: list[Word] = Field(default_factory=list)
     music: list[MusicCue] = Field(default_factory=list)
+    graphics: list[GraphicCue] = Field(default_factory=list)
 
     @property
     def duration(self) -> float:

@@ -80,6 +80,24 @@ class Zoom(BaseModel):
     face_sample_fps: float = 2.0
 
 
+class LLM(BaseModel):
+    enabled: bool = True
+    # OpenAI-kompatibler Endpunkt; Standard = Ollama lokal auf dem Mac
+    base_url: str = "http://localhost:11434/v1"
+    model: str = "qwen3:8b"
+    temperature: float = 0.2
+    timeout: float = 600
+    no_think: bool = True  # Qwen3: "Denk-Modus" aus → viel schneller, reicht für diese Aufgabe
+
+
+class Graphics(BaseModel):
+    enabled: bool = True
+    node_dir: Path = Path("graphics")
+    browser_executable: str | None = None  # leer = Remotion lädt eigenen Browser
+    min_gap: float = 6.0        # Mindestabstand zwischen zwei Grafiken (Sekunden)
+    max_per_minute: float = 5.0
+
+
 class Size(BaseModel):
     width: int
     height: int
@@ -104,6 +122,8 @@ class Config(BaseModel):
     captions: Captions = Captions()
     music: Music = Music()
     zoom: Zoom = Zoom()
+    llm: LLM = LLM()
+    graphics: Graphics = Graphics()
     render: Render = Render()
 
 

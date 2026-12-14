@@ -1,0 +1,20 @@
+{
+  "name": "rashid-graphics",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Motion-Graphics-Overlays für Rashid (Remotion, transparent gerendert)",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.550",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}

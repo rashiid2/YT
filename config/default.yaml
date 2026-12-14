@@ -71,6 +71,22 @@ zoom:
   max_face_height: 0.62    # Gesicht darf nach dem Zoom höchstens so viel der Bildhöhe füllen
   face_sample_fps: 2.0
 
+llm:
+  enabled: true
+  # Lokales Sprachmodell über Ollama (kostenlos): `brew install ollama && ollama pull qwen3:8b`
+  base_url: http://localhost:11434/v1
+  model: qwen3:8b
+  temperature: 0.2
+  timeout: 600
+  no_think: true           # Qwen3-Denkmodus aus (schneller)
+
+graphics:
+  enabled: true
+  node_dir: graphics       # Remotion-Projekt
+  browser_executable: null
+  min_gap: 6.0
+  max_per_minute: 5
+
 render:
   encoder: auto            # auto | videotoolbox | x264
   fps: 30

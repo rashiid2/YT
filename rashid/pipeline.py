@@ -8,7 +8,9 @@ from pathlib import Path
 from .captions import write_ass
 from .config import Config
 from .edl import EDL, Segment, Word
+from .director import plan_graphics
 from .faces import FaceSample, track_faces
+from .graphics import render_all
 from .ingest import clip_id, collect_inputs, extract_audio, probe_all
 from .log import get_logger
 from .music import load_library, plan_music
@@ -28,6 +30,7 @@ class EditOptions:
     music: bool = True
     captions: bool = True
     use_transcript: bool = True
+    graphics: bool = True
 
 
 def _resolve(cfg_path: Path) -> Path:
@@ -66,6 +69,10 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
 
     captions = map_words_to_output(segments, words_by_source, cfg.cutting.filler_words)
 
+    graphics = []
+    if "long" in opts.formats and opts.graphics:
+        graphics = plan_graphics(captions, segments, total_out, cfg)
+
     music_cues = []
     if opts.music and cfg.music.enabled:
         tracks = load_library(_resolve(cfg.paths.music_dir), cfg.music)
@@ -73,7 +80,8 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
 
     outputs = []
     for fmt in opts.formats:
-        edl = EDL(format=fmt, segments=[s.model_copy() for s in segments], captions=captions, music=music_cues)
+        edl = EDL(format=fmt, segments=[s.model_copy() for s in segments], captions=captions, music=music_cues,
+                  graphics=graphics if fmt == "long" else [])
         edl_path = out_dir / f"{name}_{fmt}.edl.json"
         edl.save(edl_path)
         outputs.append(render_edl(edl, cfg, out_dir / f"{name}_{fmt}.mp4", work, captions=opts.captions))
@@ -87,4 +95,5 @@ def render_edl(edl: EDL, cfg: Config, output: Path, work: Path, captions: bool =
         size = cfg.render.long if edl.format == "long" else cfg.render.short
         ass = write_ass(edl.captions, cfg.captions, size.width, size.height, edl.format,
                         work / "subs" / f"{output.stem}.ass")
-    return render(edl, cfg, output, ass)
+    overlays = render_all(edl.graphics, cfg.graphics, work / "graphics") if edl.graphics else []
+    return render(edl, cfg, output, ass, overlays)

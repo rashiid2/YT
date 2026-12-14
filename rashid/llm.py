@@ -1,0 +1,64 @@
+"""Minimaler Client für OpenAI-kompatible Chat-APIs (Ollama, llama.cpp-Server, …).
+
+Nur Standardbibliothek, damit lokal keine Zusatzpakete nötig sind.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.request
+
+from .config import LLM
+from .log import get_logger
+
+log = get_logger("llm")
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+_THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+def _extract_json(text: str) -> dict:
+    text = _THINK.sub("", text).strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL)
+    if fence:
+        text = fence.group(1)
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end == -1:
+        raise LLMError(f"Keine JSON-Antwort erhalten: {text[:300]}")
+    return json.loads(text[start:end + 1])
+
+
+def chat_json(system: str, user: str, cfg: LLM, retries: int = 2) -> dict:
+    """Schickt einen Chat-Request und liefert die Antwort als JSON-Objekt."""
+    url = cfg.base_url.rstrip("/") + "/chat/completions"
+    body = {
+        "model": cfg.model,
+        "temperature": cfg.temperature,
+        "response_format": {"type": "json_object"},
+        "messages": [{"role": "system", "content": system},
+                     {"role": "user", "content": user + (" /no_think" if cfg.no_think else "")}],
+    }
+    last_err: Exception | None = None
+    for attempt in range(1, retries + 2):
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
+                data = json.loads(resp.read())
+            content = data["choices"][0]["message"]["content"]
+            return _extract_json(content)
+        except urllib.error.URLError as exc:
+            raise LLMError(
+                f"Sprachmodell unter {cfg.base_url} nicht erreichbar ({exc.reason}). "
+                f"Mac: `ollama serve` starten und `ollama pull {cfg.model}`."
+            ) from exc
+        except (KeyError, ValueError, LLMError) as exc:
+            last_err = exc
+            log.warning("Ungültige LLM-Antwort (Versuch %d): %s", attempt, exc)
+    raise LLMError(f"LLM lieferte kein gültiges JSON: {last_err}")

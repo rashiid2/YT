@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import Config
-from .edl import EDL, Segment
+from .edl import EDL, GraphicCue, Segment
 from .ffmpeg import MediaInfo, available_encoders, probe, run
 from .log import get_logger
 
@@ -122,7 +122,8 @@ def _encoder_args(cfg: Config) -> list[str]:
             "-profile:v", "high", "-pix_fmt", "yuv420p"]
 
 
-def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None) -> list[str]:
+def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
+                  overlays: list[tuple[GraphicCue, Path]] | None = None) -> list[str]:
     size = cfg.render.long if edl.format == "long" else cfg.render.short
     w, h, fps = size.width, size.height, cfg.render.fps
     snap_to_frames(edl, fps)
@@ -152,8 +153,16 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None) ->
     chains.append(f"[vraw]loudnorm=I={cfg.music.voice_lufs}:TP=-2:LRA=11,aresample={_SR}[voice]")
 
     video_out = "[vcat]"
+    next_input = n
+    # Motion Graphics (transparente Clips) zeitversetzt überlagern – unter den Untertiteln
+    for k, (cue, clip) in enumerate(overlays or []):
+        args += ["-i", str(clip)]
+        chains.append(f"[{next_input}:v:0]format=yuva420p,setpts=PTS-STARTPTS+{cue.start:.4f}/TB[g{k}]")
+        chains.append(f"{video_out}[g{k}]overlay=eof_action=pass:repeatlast=0:format=auto[vo{k}]")
+        video_out = f"[vo{k}]"
+        next_input += 1
     if ass_file is not None:
-        chains.append(f"[vcat]ass=filename='{_escape_filter_path(ass_file)}'[vsub]")
+        chains.append(f"{video_out}ass=filename='{_escape_filter_path(ass_file)}'[vsub]")
         video_out = "[vsub]"
 
     duration = edl.duration
@@ -162,7 +171,7 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None) ->
         mcfg = cfg.music
         music_labels = []
         for k, cue in enumerate(edl.music):
-            idx = n + k
+            idx = next_input + k
             args += ["-i", str(cue.track)]
             length = max(0.1, duration - cue.start)
             chains.append(
@@ -195,12 +204,13 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None) ->
     return args
 
 
-def render(edl: EDL, cfg: Config, output: Path, ass_file: Path | None) -> Path:
+def render(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
+           overlays: list[tuple[GraphicCue, Path]] | None = None) -> Path:
     if not edl.segments:
         raise ValueError("EDL enthält keine Abschnitte – nichts zu rendern")
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_name(output.stem + ".part" + output.suffix)
-    cmd = build_command(edl, cfg, tmp, ass_file)
+    cmd = build_command(edl, cfg, tmp, ass_file, overlays)
     log.info("Rendere %s (%s, %.1f s, %d Schnitte) …", output.name, edl.format, edl.duration, len(edl.segments))
     run(cmd)
     tmp.replace(output)

@@ -8,3 +8,6 @@ library/**/*
 !library/**/
 !library/music/music.example.yaml
 .DS_Store
+graphics/node_modules/
+graphics/out/
+config/local.yaml

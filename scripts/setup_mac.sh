@@ -14,8 +14,8 @@ if ! command -v brew >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "==> FFmpeg und Python installieren (Homebrew)"
-brew install ffmpeg python@3.12
+echo "==> FFmpeg, Python, Node.js und Ollama installieren (Homebrew)"
+brew install ffmpeg python@3.12 node ollama
 
 echo "==> Virtuelle Umgebung .venv anlegen"
 "$(brew --prefix python@3.12)/bin/python3.12" -m venv .venv
@@ -27,6 +27,14 @@ pip install -e '.[mac,dev]'
 echo "==> Prüfen: VideoToolbox-Encoder und libass"
 ffmpeg -hide_banner -encoders | grep -q h264_videotoolbox && echo "   VideoToolbox: ok"
 ffmpeg -hide_banner -filters | grep -q " ass " && echo "   Untertitel (libass): ok"
+
+echo "==> Grafik-Engine (Remotion) installieren"
+(cd graphics && npm install --no-audit --no-fund)
+
+echo "==> Lokales Sprachmodell für die Regie laden (ca. 5 GB, einmalig)"
+brew services start ollama
+sleep 3
+ollama pull qwen3:8b
 
 mkdir -p library/music
 echo
