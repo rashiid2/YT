@@ -83,6 +83,12 @@ class Zoom(BaseModel):
     face_sample_fps: float = 2.0
 
 
+class BRoll(BaseModel):
+    enabled: bool = True
+    dirs: list[Path] = Field(default_factory=lambda: [Path("library/broll"), Path("library/images")])
+    default_duration: float = 1.8
+
+
 class Look(BaseModel):
     preset: Literal["none", "cinematic", "warm", "punchy"] = "cinematic"
     lut_file: Path | None = None  # eigene .cube-LUT (überschreibt preset)
@@ -166,6 +172,7 @@ class Config(BaseModel):
     graphics: Graphics = Graphics()
     sfx: SFX = SFX()
     look: Look = Look()
+    broll: BRoll = BRoll()
     transitions: Transitions = Transitions()
     images: Images = Images()
     maps: Maps = Maps()

@@ -55,6 +55,15 @@ class GraphicCue(BaseModel):
     props: dict = Field(default_factory=dict)  # Inhalt; "side" wird automatisch gesetzt
 
 
+class BRollCue(BaseModel):
+    file: Path
+    start: float                # Ausgabe-Timeline
+    duration: float
+    offset: float = 0.0         # bei Videos: ab welcher Sekunde
+    motion: Literal["push", "pan"] = "push"
+    query: str = ""
+
+
 class Transition(BaseModel):
     at: float                   # Ausgabe-Timeline (Schnittpunkt)
     kind: Literal["flash"] = "flash"
@@ -69,6 +78,7 @@ class EDL(BaseModel):
     graphics: list[GraphicCue] = Field(default_factory=list)
     sfx: list[SoundCue] = Field(default_factory=list)
     transitions: list[Transition] = Field(default_factory=list)
+    broll: list[BRollCue] = Field(default_factory=list)
 
     @property
     def duration(self) -> float:

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .config import Config
-from .edl import EDL, GraphicCue, Segment
+from .edl import EDL, BRollCue, GraphicCue, Segment
 from .ffmpeg import MediaInfo, available_encoders, probe, run
 from .log import get_logger
 
@@ -157,7 +157,8 @@ def _encoder_args(cfg: Config) -> list[str]:
 
 
 def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
-                  overlays: list[tuple[GraphicCue, Path]] | None = None) -> list[str]:
+                  overlays: list[tuple[GraphicCue, Path]] | None = None,
+                  brolls: list[tuple[BRollCue, Path]] | None = None) -> list[str]:
     size = cfg.render.long if edl.format == "long" else cfg.render.short
     w, h, fps = size.width, size.height, cfg.render.fps
     snap_to_frames(edl, fps)
@@ -192,6 +193,13 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         chains.append(f"[vcat]{','.join(grade)}[vgrade]")
         video_out = "[vgrade]"
     next_input = n
+    # B-Roll im Vollbild (Ton läuft weiter), unter Grafiken und Untertiteln
+    for k, (cue, clip) in enumerate(brolls or []):
+        args += ["-i", str(clip)]
+        chains.append(f"[{next_input}:v:0]setpts=PTS-STARTPTS+{cue.start:.4f}/TB[b{k}]")
+        chains.append(f"{video_out}[b{k}]overlay=eof_action=pass:repeatlast=0[vb{k}]")
+        video_out = f"[vb{k}]"
+        next_input += 1
     # Motion Graphics (transparente Clips) zeitversetzt überlagern – unter den Untertiteln
     for k, (cue, clip) in enumerate(overlays or []):
         args += ["-i", str(clip)]
@@ -256,12 +264,13 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
 
 
 def render(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
-           overlays: list[tuple[GraphicCue, Path]] | None = None) -> Path:
+           overlays: list[tuple[GraphicCue, Path]] | None = None,
+           brolls: list[tuple[BRollCue, Path]] | None = None) -> Path:
     if not edl.segments:
         raise ValueError("EDL enthält keine Abschnitte – nichts zu rendern")
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_name(output.stem + ".part" + output.suffix)
-    cmd = build_command(edl, cfg, tmp, ass_file, overlays)
+    cmd = build_command(edl, cfg, tmp, ass_file, overlays, brolls)
     log.info("Rendere %s (%s, %.1f s, %d Schnitte) …", output.name, edl.format, edl.duration, len(edl.segments))
     run(cmd)
     tmp.replace(output)

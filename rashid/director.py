@@ -81,12 +81,16 @@ Beispiel:
    "items": [{"icon": "🎬", "text": "Kino"}, {"icon": "🍕", "text": "Pizza essen"}, {"icon": "🎮", "text": "Abends zocken"}]},
   {"type": "kinetic", "sentence": 6, "words": ["DAS", "WIRD", "LEGENDÄR"], "accent": 2}]}
 
+B-Roll: Unter "broll" kannst du Vollbild-Zwischenschnitte (1,5–2,5 s) vorschlagen, wenn etwas Sichtbares
+erwähnt wird, für das Rashid eigene Aufnahmen hat: {"sentence": <Nummer>, "query": "deutsche Stichworte",
+"duration": <Sekunden>}. Nicht gleichzeitig mit einer Grafik.
+
 Untertitel: Das Video hat KEINE durchgehenden Untertitel. Wähle zusätzlich unter "captions" die
 Nummern der coolsten, witzigsten oder wichtigsten Sätze, ungefähr einer alle 10 Sekunden, nur wenn es
 wirklich passt. Keine Sätze, zu denen schon eine "kinetic"-Grafik läuft.
 
 Antworte ausschließlich mit JSON:
-{"graphics": [{"type": ..., "sentence": <Nummer>, ...}], "captions": [<Satznummern>]}"""
+{"graphics": [{"type": ..., "sentence": <Nummer>, ...}], "broll": [...], "captions": [<Satznummern>]}"""
 
 
 def _side_at(t: float, segments: list[Segment]) -> str:
@@ -206,6 +210,27 @@ def to_cues(raw: dict, sentences: list[Sentence], segments: list[Segment], total
 class Direction:
     graphics: list[GraphicCue]
     captions: list[Word]
+    broll: list[dict]  # {"start", "duration", "query"} – Datei wird in der Pipeline gesucht
+
+
+def broll_requests(raw: dict, sentences: list[Sentence], total: float, default: float) -> list[dict]:
+    by_idx = {s.idx: s for s in sentences}
+    out: list[dict] = []
+    for b in raw.get("broll", []) if isinstance(raw, dict) else []:
+        if not isinstance(b, dict):
+            continue
+        sent = by_idx.get(int(b.get("sentence", 0) or 0))
+        if sent is None or not str(b.get("query", "")).strip():
+            continue
+        dur = _clamp(float(b.get("duration", default) or default), 1.0, 3.0)
+        start = sent.start + float(b.get("delay", 0.3) or 0)
+        if start + dur > total:
+            continue
+        if out and start < out[-1]["start"] + out[-1]["duration"] + 0.5:
+            continue
+        out.append({"start": round(start, 3), "duration": dur, "query": str(b["query"])[:60],
+                    "motion": "pan" if b.get("motion") == "pan" else "push"})
+    return out
 
 
 def heuristic_highlights(sentences: list[Sentence], every: float) -> list[int]:
@@ -264,14 +289,18 @@ def direct(captions: list[Word], segments: list[Segment], total: float, cfg: Con
 def apply_direction(raw: dict, captions: list[Word], sentences: list[Sentence], segments: list[Segment],
                     total: float, cfg: Config) -> Direction:
     cues = to_cues(raw, sentences, segments, total, cfg) if cfg.graphics.enabled else []
+    broll = broll_requests(raw, sentences, total, cfg.broll.default_duration) if cfg.broll.enabled else []
+    # Grafiken, die mit einem B-Roll kollidieren, fallen weg (das Vollbild hat Vorrang)
+    cues = [c for c in cues if not any(b["start"] < c.start + c.duration and c.start < b["start"] + b["duration"]
+                                       for b in broll)]
     for c in cues:
         log.info("Grafik %-11s ab %5.1f s (%.1f s): %s", c.kind, c.start, c.duration,
                  {k: v for k, v in c.props.items() if k != "side"})
     if cfg.captions.mode == "all":
-        return Direction(cues, captions)
+        return Direction(cues, captions, broll)
     ids = [int(i) for i in raw.get("captions", []) if str(i).isdigit()] if isinstance(raw, dict) else []
     if not ids:
         ids = heuristic_highlights(sentences, cfg.captions.highlight_every)
     selected = select_captions(captions, sentences, ids, cues)
     log.info("Untertitel an %d Stellen", len({i for i in ids}))
-    return Direction(cues, selected)
+    return Direction(cues, selected, broll)

@@ -93,6 +93,11 @@ graphics:
   min_gap: 4.5
   max_per_minute: 8
 
+broll:
+  enabled: true
+  dirs: [library/broll, library/images]   # Videos und Fotos; Dateiname = Stichworte
+  default_duration: 1.8
+
 look:
   preset: cinematic        # none | cinematic (Teal & Orange) | warm | punchy
   lut_file: null           # eigene .cube-LUT, z. B. library/luts/meinlook.cube

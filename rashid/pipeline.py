@@ -86,11 +86,12 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     direction = direct(captions, segments, total_out, cfg, raw)
     graphics, captions = direction.graphics, direction.captions
     graphics = _attach_images(graphics, cfg, work)
+    broll = _resolve_broll(direction.broll, cfg)
     transitions = _clip_transitions(segments) if cfg.transitions.flash_on_clip_change else []
     sfx = []
     if cfg.sfx.enabled:
         sfx = plan_sfx(graphics, _resolve(cfg.sfx.user_dir), work / "sfx", cfg.sfx.gain_db, segments,
-                       [t.at for t in transitions])
+                       [t.at for t in transitions] + [b.start for b in broll])
 
     music_cues = []
     if opts.music and cfg.music.enabled:
@@ -101,7 +102,7 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     for fmt in opts.formats:
         edl = EDL(format=fmt, segments=[s.model_copy() for s in segments], captions=captions, music=music_cues,
                   graphics=graphics if fmt == "long" else [], sfx=sfx if fmt == "long" else [],
-                  transitions=transitions)
+                  transitions=transitions, broll=broll if fmt == "long" else [])
         edl_path = out_dir / f"{name}_{fmt}.edl.json"
         edl.save(edl_path)
         outputs.append(render_edl(edl, cfg, out_dir / f"{name}_{fmt}.mp4", work, captions=opts.captions))
@@ -116,6 +117,22 @@ def _clip_transitions(segments: list[Segment]) -> list[Transition]:
         pos += prev.duration
         if seg.source != prev.source:
             out.append(Transition(at=round(pos, 3)))
+    return out
+
+
+def _resolve_broll(requests: list[dict], cfg: Config) -> list:
+    from .broll import find_broll
+    from .edl import BRollCue
+
+    dirs = [_resolve(d) for d in cfg.broll.dirs]
+    out = []
+    for r in requests:
+        f = find_broll(r["query"], dirs)
+        if f is None:
+            log.info("Kein B-Roll für '%s' gefunden – übersprungen", r["query"])
+            continue
+        log.info("B-Roll ab %.1f s (%.1f s): %s", r["start"], r["duration"], f.name)
+        out.append(BRollCue(file=f, start=r["start"], duration=r["duration"], motion=r["motion"], query=r["query"]))
     return out
 
 
@@ -142,4 +159,8 @@ def render_edl(edl: EDL, cfg: Config, output: Path, work: Path, captions: bool =
         ass = write_ass(edl.captions, cfg.captions, size.width, size.height, edl.format,
                         work / "subs" / f"{output.stem}.ass")
     overlays = render_all(edl.graphics, cfg.graphics, work / "graphics") if edl.graphics else []
-    return render(edl, cfg, output, ass, overlays)
+    from .broll import prerender
+
+    size = cfg.render.long if edl.format == "long" else cfg.render.short
+    brolls = [(b, prerender(b, size.width, size.height, cfg.render.fps, work / "broll")) for b in edl.broll]
+    return render(edl, cfg, output, ass, overlays, brolls)
