@@ -23,6 +23,18 @@ Vorschau-Ergebnisse gezeigt, nie stillschweigend genutzt.
 
 ---
 
+## 1b. Update 2026-12-14: Fokus & Stil
+
+- **Fokus: 16:9-Longform für YouTube.** Shorts/9:16 und Long→Short kommen erst ganz am Ende.
+- **Stil aus den beiden TikTok-Referenzen** (Screenshots im Projekt):
+  - Untertitel: Großbuchstaben, klein am unteren Rand, aktuelles Wort farbig (rot), kommende Wörter gedimmt ✅ umgesetzt
+  - Motion-Graphics-Karten im "Liquid Glass"-Look: Listen (Pipeline-Schritte), Balkendiagramme, Timeline-Karten
+  - Kleine Bildkarten neben dem Kopf, Prompt-/Chat-Fenster mit Tipp-Animation
+  - Kinetic Typography: große Wörter ("GOES OUT") neben der Person
+  - Split-Layouts: Video als abgerundete Karte links, Text rechts auf dunkelblauem Verlauf
+- Konsequenz für den Renderer: Diese Grafiken werden mit **Remotion** (React → Video, für Einzelpersonen
+  kostenlos) als transparente Overlays gerendert und von FFmpeg über das Video gelegt. ASS bleibt für Untertitel.
+
 ## 2. Pipeline-Überblick
 
 ```

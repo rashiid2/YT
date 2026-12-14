@@ -29,12 +29,13 @@ cutting:
 
 captions:
   enabled: true
-  max_words: 3             # Wörter pro Untertitel-Einblendung
-  max_chars: 18
+  max_words: 4             # Wörter pro Untertitel-Einblendung
+  max_chars: 26
   font: "Arial Black"
-  uppercase: false
-  color: "&H00FFFFFF"      # ASS-Farben: &HAABBGGRR
-  highlight_color: "&H0000E5FF"   # aktuelles Wort (gelb)
+  uppercase: true
+  color: "&H00FFFFFF"      # ASS-Farben: &HAABBGGRR – schon gesprochene Wörter
+  upcoming_color: "&H66FFFFFF"    # noch kommende Wörter (halbtransparent)
+  highlight_color: "&H004A3BFF"   # aktuelles Wort (rot, wie in den Referenz-Videos)
   outline_color: "&H00000000"
   outline: 6
   shadow: 2
@@ -42,13 +43,16 @@ captions:
   # Größe/Position relativ zur Bildhöhe
   short_size: 0.055
   short_margin_v: 0.30
-  long_size: 0.065
-  long_margin_v: 0.08
+  long_size: 0.048
+  long_margin_v: 0.07
 
 music:
   enabled: true
   default_mood: nostalgic
-  volume_db: -16           # Grundlautstärke der Musik
+  # Lautstärke: Stimme wird auf voice_lufs normalisiert, jeder Track einzeln gemessen
+  # und auf (voice_lufs + relative_db) gebracht → alle OSTs gleich laut unter der Stimme.
+  voice_lufs: -16
+  relative_db: -14
   duck_threshold: 0.03     # Sidechain: ab wann die Stimme die Musik drückt
   duck_ratio: 8
   duck_attack_ms: 20

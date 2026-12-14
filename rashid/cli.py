@@ -47,7 +47,7 @@ def _cmd_music(args: argparse.Namespace) -> None:
     if not tracks:
         print(f"Keine Tracks in {music_dir}")
     for t in tracks:
-        print(f"{t.file.name:40s} {t.duration:7.1f} s  Stimmung: {', '.join(t.moods)}")
+        print(f"{t.file.name:40s} {t.duration:7.1f} s  {t.lufs:6.1f} LUFS  Stimmung: {', '.join(t.moods)}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,7 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     e = sub.add_parser("edit", help="Rohclips automatisch schneiden und rendern")
     e.add_argument("inputs", nargs="+", type=Path, help="Videodateien oder Ordner (in Aufnahme-Reihenfolge)")
-    e.add_argument("--format", choices=["long", "short", "both"], default="both")
+    e.add_argument("--format", choices=["long", "short", "both"], default="long",
+                   help="long = 16:9 für YouTube (Standard), short = 9:16")
     e.add_argument("--name", help="Name der Ausgabedateien")
     e.add_argument("--mood", help="Musik-Stimmung, z. B. nostalgic oder hype")
     e.add_argument("--no-music", action="store_true")

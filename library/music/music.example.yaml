@@ -1,5 +1,5 @@
 # Kopiere diese Datei nach music.yaml und trage deine Tracks ein.
-# Stimmungen frei wählbar; Rashid nimmt standardmäßig "nostalgic".
+# Lautstärke wird automatisch angeglichen. Stimmungen frei wählbar; Rashid nimmt standardmäßig "nostalgic".
 # Ein Track nur mit "hype" wird ausschließlich bei sehr spannenden Stellen genutzt.
 tracks:
   - file: track1.mp3
@@ -9,4 +9,4 @@ tracks:
   - file: track3.mp3
     title: "Nur für sehr spannende Stellen"
     moods: [hype]
-    volume_db: -18
+    gain_db: -2         # optional: etwas leiser als die anderen

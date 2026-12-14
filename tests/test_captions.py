@@ -17,5 +17,5 @@ def test_ass_highlights_each_word_once():
     ass = build_ass(words, cfg, 1080, 1920, "short")
     events = [l for l in ass.splitlines() if l.startswith("Dialogue:")]
     assert len(events) == 2
-    assert cfg.highlight_color in events[0] and "Hallo" in events[0]
+    assert "\\1c&H4A3BFF&" in events[0] and "HALLO" in events[0]
     assert "PlayResY: 1920" in ass

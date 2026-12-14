@@ -33,7 +33,7 @@ class MusicCue(BaseModel):
     track: Path
     start: float = 0.0          # Startzeit auf der Ausgabe-Timeline
     offset: float = 0.0         # ab welcher Sekunde im Track
-    volume_db: float = -16
+    volume_db: float = -30
 
 
 class EDL(BaseModel):

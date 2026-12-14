@@ -116,7 +116,9 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None) ->
         )
     n = len(runs)
     concat_in = "".join(f"[v{i}][a{i}]" for i in range(n))
-    chains.append(f"{concat_in}concat=n={n}:v=1:a=1[vcat][voice]")
+    chains.append(f"{concat_in}concat=n={n}:v=1:a=1[vcat][vraw]")
+    # Stimme zuerst auf Ziel-Lautheit bringen, damit die Musik-Pegel planbar sind
+    chains.append(f"[vraw]loudnorm=I={cfg.music.voice_lufs}:TP=-2:LRA=11,aresample={_SR}[voice]")
 
     video_out = "[vcat]"
     if ass_file is not None:

@@ -26,11 +26,11 @@ source .venv/bin/activate
 # Musik ansehen (Dateien liegen in library/music/)
 rashid music
 
-# Clips schneiden: Long + Short
+# Clips zu einem YouTube-Video (16:9) schneiden
 rashid edit ~/Movies/DJI/clip1.MP4 ~/Movies/DJI/clip2.MP4 --name vlog01
 
-# Nur Short, spannende Musik
-rashid edit ~/Movies/DJI/ --format short --mood hype
+# Andere Musik-Stimmung, zusätzlich 9:16
+rashid edit ~/Movies/DJI/ --mood funny --format both
 
 # EDL von Hand angepasst? Neu rendern ohne neue Analyse:
 rashid render output/vlog01_long.edl.json

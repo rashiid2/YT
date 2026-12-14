@@ -40,26 +40,28 @@ class Cutting(BaseModel):
 
 class Captions(BaseModel):
     enabled: bool = True
-    max_words: int = 3
-    max_chars: int = 18
+    max_words: int = 4
+    max_chars: int = 26
     font: str = "Arial Black"
-    uppercase: bool = False
+    uppercase: bool = True
     color: str = "&H00FFFFFF"
-    highlight_color: str = "&H0000E5FF"
+    upcoming_color: str = "&H66FFFFFF"
+    highlight_color: str = "&H004A3BFF"
     outline_color: str = "&H00000000"
     outline: int = 6
     shadow: int = 2
     pop_ms: int = 90
     short_size: float = 0.055
     short_margin_v: float = 0.30
-    long_size: float = 0.065
-    long_margin_v: float = 0.08
+    long_size: float = 0.048
+    long_margin_v: float = 0.07
 
 
 class Music(BaseModel):
     enabled: bool = True
     default_mood: str = "nostalgic"
-    volume_db: float = -16
+    voice_lufs: float = -16
+    relative_db: float = -14
     duck_threshold: float = 0.03
     duck_ratio: float = 8
     duck_attack_ms: float = 20

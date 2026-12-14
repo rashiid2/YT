@@ -21,6 +21,17 @@ def _ts(t: float) -> str:
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
 
 
+def _rgb(ass_color: str) -> str:
+    """'&HAABBGGRR' → '&HBBGGRR&' (Farbe ohne Alpha für Override-Tags)."""
+    hexpart = ass_color.removeprefix("&H").rjust(8, "0")
+    return f"&H{hexpart[2:]}&"
+
+
+def _alpha(ass_color: str) -> str:
+    hexpart = ass_color.removeprefix("&H").rjust(8, "0")
+    return f"&H{hexpart[:2]}&"
+
+
 def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")")
 
@@ -69,10 +80,15 @@ def build_ass(words: list[Word], cfg: Captions, width: int, height: int, fmt: st
             end = group[wi + 1].start if wi + 1 < len(group) else group_end
             if end <= start:
                 continue
-            parts = [
-                f"{{\\c{cfg.highlight_color}}}{t}{{\\c{cfg.color}}}" if i == wi else t
-                for i, t in enumerate(texts)
-            ]
+            parts = []
+            for i, t in enumerate(texts):
+                if i == wi:
+                    parts.append(f"{{\\1c{_rgb(cfg.highlight_color)}\\1a{_alpha(cfg.highlight_color)}\\3a&H00&}}{t}")
+                elif i < wi:
+                    parts.append(f"{{\\1c{_rgb(cfg.color)}\\1a{_alpha(cfg.color)}\\3a&H00&}}{t}")
+                else:
+                    parts.append(f"{{\\1c{_rgb(cfg.upcoming_color)}\\1a{_alpha(cfg.upcoming_color)}"
+                                 f"\\3a{_alpha(cfg.upcoming_color)}}}{t}")
             pop = (f"{{\\fscx80\\fscy80\\t(0,{cfg.pop_ms},\\fscx100\\fscy100)}}" if wi == 0 else "")
             lines.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Word,,0,0,0,,{pop}{' '.join(parts)}")
     return header + "\n".join(lines) + "\n"
