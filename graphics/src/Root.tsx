@@ -5,6 +5,7 @@ import {BadgeCard, BadgeCardProps} from './BadgeCard';
 import {MapCard, MapCardProps} from './MapCard';
 import {ImageCard, ImageCardProps} from './ImageCard';
 import {Celebration, CelebrationProps} from './Celebration';
+import {StatCard, StatCardProps} from './StatCard';
 
 const FPS = 30;
 
@@ -94,6 +95,16 @@ export const Root: React.FC = () => (
       durationInFrames={90}
       calculateMetadata={byDuration as never}
       defaultProps={{duration: 3, words: ['ANGEKOMMEN!'], emoji: '🎉', side: 'right'} as CelebrationProps}
+    />
+    <Composition
+      id="StatCard"
+      component={StatCard}
+      width={1920}
+      height={1080}
+      fps={FPS}
+      durationInFrames={150}
+      calculateMetadata={byDuration as never}
+      defaultProps={{duration: 5, title: '100 kg Bankdrücken', value: '< 1 %', label: 'der Menschen weltweit schaffen das', note: 'Schätzung, keine offizielle Statistik', highlight: 1, side: 'right'} as StatCardProps}
     />
   </>
 );

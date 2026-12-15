@@ -74,6 +74,9 @@ def plan_sfx(graphics: list[GraphicCue], user_dir: Path, cache_dir: Path, gain_d
             for i, _ in enumerate(items):
                 cues.append(SoundCue(file=sfx_file("click", user_dir, cache_dir),
                                      start=g.start + (6 + i * stagger) / fps, gain_db=gain_db - 4))
+        elif g.kind == "StatCard":
+            add("whoosh", g.start - 0.2, gain_db)
+            add("ping", g.start + 1.1, gain_db - 1)
         elif g.kind == "Celebration":
             add("whoosh", g.start - 0.2, gain_db)
             for i in range(6):  # Konfetti-Knaller

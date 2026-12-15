@@ -146,6 +146,18 @@ def to_cues(raw: dict, sentences: list[Sentence], segments: list[Segment], total
             continue
         kind = g.get("type")
         start = sent.start
+        if g.get("clip") and g.get("at") is not None:
+            # Anker im Rohclip (z. B. mitten im Satz-losen Bildteil): Quellzeit → Ausgabezeit
+            at, pos, hit = float(g["at"]), 0.0, None
+            for seg in segments:
+                if str(g["clip"]) in seg.source.name and seg.src_in <= at <= seg.src_out:
+                    hit = pos + at - seg.src_in
+                    break
+                pos += seg.duration
+            if hit is None:
+                log.warning("Grafik-Anker %s @ %.1f s liegt nicht im Schnitt", g["clip"], at)
+                continue
+            start = hit
         if kind == "kinetic":
             words = [str(w).upper()[:14] for w in (g.get("words") or []) if str(w).strip()][:4]
             if not words:
@@ -196,6 +208,11 @@ def to_cues(raw: dict, sentences: list[Sentence], segments: list[Segment], total
                 props["pins"] = []
                 dur = 4.0
             cue = GraphicCue(kind="MapCard", start=start, duration=dur, props=props)
+        elif kind == "stat":
+            cue = GraphicCue(kind="StatCard", start=start, duration=float(_clamp(float(g.get("duration", 5.0)), 3.0, 8.0)),
+                             props={"title": str(g.get("title", ""))[:30], "value": str(g.get("value", ""))[:10],
+                                    "label": str(g.get("label", ""))[:60], "note": str(g.get("note", ""))[:60],
+                                    "highlight": int(_clamp(float(g.get("highlight", 1)), 1, 100))})
         elif kind == "celebrate":
             words = [str(w).upper()[:14] for w in (g.get("words") or ["ANGEKOMMEN!"])][:3]
             cue = GraphicCue(kind="Celebration", start=start, duration=3.2,
