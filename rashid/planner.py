@@ -93,6 +93,9 @@ def map_words_to_output(segments: list[Segment], words_by_source: dict[Path, lis
     out: list[Word] = []
     offset = 0.0
     for seg in segments:
+        if seg.mute:
+            offset += seg.duration
+            continue
         for w in words_by_source.get(seg.source, []):
             mid = (w.start + w.end) / 2
             if seg.src_in <= mid <= seg.src_out and not is_filler(w, filler_set):

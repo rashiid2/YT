@@ -65,6 +65,21 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
 
     if isinstance(raw, dict) and raw.get("extra"):
         segments = add_extra(segments, raw["extra"], [i.path for i in infos])
+    montage_song = None
+    if isinstance(raw, dict) and raw.get("montage"):
+        from . import montage
+        spec = raw["montage"]
+        tracks = load_library(_resolve(cfg.paths.music_dir), cfg.music)
+        from .music import find_track
+        song = find_track(tracks, str(spec.get("song", "")))
+        if song is None:
+            log.warning("Musik-Edit: Song %r nicht in der Musikbibliothek – übersprungen", spec.get("song"))
+        else:
+            section = montage.build(spec, [i.path for i in infos], {i.path: i.duration for i in infos},
+                                    words_by_source, cfg.cutting, montage.song_beats(song.file), song.offset,
+                                    cfg.render.fps)
+            segments = montage.splice(segments, section, montage.montage_clips(spec))
+            montage_song = str(spec.get("song"))
 
     total_in = sum(i.duration for i in infos)
     total_out = sum(s.duration for s in segments)
@@ -110,6 +125,15 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     if opts.music and cfg.music.enabled:
         tracks = load_library(_resolve(cfg.paths.music_dir), cfg.music)
         sections = _music_sections(raw.get("music") if isinstance(raw, dict) else None, segments, sentences)
+        if montage_song:
+            from .montage import section_span
+            span = section_span(segments)
+            if span:
+                before = [q for t, q in sections if t <= span[0]]
+                sections = [(t, q) for t, q in sections if not span[0] <= t < span[1]]
+                sections.append((span[0], montage_song))
+                if span[1] < total_out - 1.0:
+                    sections.append((span[1], before[-1] if before else (opts.mood or cfg.music.default_mood)))
         if sections:
             music_cues = plan_sections(total_out, tracks, sections, opts.mood or cfg.music.default_mood,
                                        cfg.music, seed=name)

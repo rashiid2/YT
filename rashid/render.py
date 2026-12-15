@@ -42,6 +42,24 @@ def snap_to_frames(edl: EDL, fps: int) -> None:
     edl.segments = [s for s in edl.segments if s.src_out > s.src_in]
 
 
+def _mute_ranges(edl: EDL) -> list[tuple[float, float]]:
+    out: list[tuple[float, float]] = []
+    pos = 0.0
+    for s in edl.segments:
+        if s.mute:
+            if out and abs(out[-1][1] - pos) < 1e-6:
+                out[-1] = (out[-1][0], pos + s.duration)
+            else:
+                out.append((pos, pos + s.duration))
+        pos += s.duration
+    return out
+
+
+def _window_expr(ranges: list[tuple[float, float]], fade: float) -> str:
+    """ffmpeg-Ausdruck: 1 innerhalb der Bereiche, 0 außerhalb, mit linearen Blenden."""
+    return "+".join(f"min(1,max(0,(t-{a:.3f})/{fade}))*min(1,max(0,({b:.3f}-t)/{fade}))" for a, b in ranges)
+
+
 def _runs(segments: list[Segment]) -> list[_Run]:
     runs: list[_Run] = []
     for s in segments:
@@ -185,7 +203,13 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
     concat_in = "".join(f"[v{i}][a{i}]" for i in range(n))
     chains.append(f"{concat_in}concat=n={n}:v=1:a=1[vcat][vraw]")
     # Stimme zuerst auf Ziel-Lautheit bringen, damit die Musik-Pegel planbar sind
-    chains.append(f"[vraw]loudnorm=I={cfg.music.voice_lufs}:TP=-2:LRA=11,aresample={_SR}[voice]")
+    chains.append(f"[vraw]loudnorm=I={cfg.music.voice_lufs}:TP=-2:LRA=11,aresample={_SR}[voice0]")
+    mute = _mute_ranges(edl)
+    if mute:
+        # Musik-Edit: Originalton in diesen Abschnitten stumm (kurze Blenden gegen Knackser)
+        chains.append(f"[voice0]volume='max(0,1-({_window_expr(mute, 0.08)}))':eval=frame[voice]")
+    else:
+        chains.append("[voice0]anull[voice]")
 
     video_out = "[vcat]"
     grade = [f for f in (_look_filter(cfg), _flash_filter(edl, cfg.transitions.flash_strength)) if f]
@@ -257,6 +281,11 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
             mus = "[musoff]"
         else:
             mus = "[mus]"
+        if mute:
+            # wo nur der Song läuft, ist er laut (statt Hintergrund-Pegel)
+            boost = 10 ** (mcfg.montage_boost_db / 20)
+            chains.append(f"{mus}volume='1+{boost - 1:.4f}*({_window_expr(mute, 0.3)})':eval=frame[musb]")
+            mus = "[musb]"
         fade_st = max(0.0, duration - mcfg.fade_out)
         chains.append(f"{voice_label}asplit=2[vmix][vkey]")
         chains.append(

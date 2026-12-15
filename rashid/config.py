@@ -71,6 +71,7 @@ class Music(BaseModel):
     duck_attack_ms: float = 20
     duck_release_ms: float = 400
     fade_in: float = 1.0
+    montage_boost_db: float = 13.0  # Musik-Edit: Song so viel lauter, wo nur er läuft
     fade_out: float = 2.0
 
 

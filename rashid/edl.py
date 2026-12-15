@@ -27,6 +27,8 @@ class Segment(BaseModel):
     focus_x: float = 0.5        # Bildmittelpunkt des Zooms (normiert, meist das Gesicht)
     focus_y: float = 0.45
     push: float = 0.0           # langsames Reinfahren über den Abschnitt (z. B. 0.04 = +4 %)
+    mute: bool = False          # Originalton stumm (Musik-Edit: nur der Song)
+    group: str = ""             # z. B. "montage"
 
     @property
     def duration(self) -> float:

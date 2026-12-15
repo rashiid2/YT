@@ -64,6 +64,7 @@ music:
   duck_attack_ms: 20
   duck_release_ms: 400
   fade_in: 1.0
+  montage_boost_db: 13
   fade_out: 2.0
 
 zoom:
