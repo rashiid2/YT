@@ -104,3 +104,52 @@ def apply_cuts(segments: list[Segment], captions: list[Word], sentences: list[Se
     for s in removed:
         log.info("  raus [%d] %s", s.idx, s.text)
     return segs, words, kept, removed
+
+
+def add_extra(segments: list[Segment], extras: list[dict], files: list) -> list[Segment]:
+    """Zusätzliche Bildabschnitte ohne Sprache behalten (z. B. Losfahren, Landschaft).
+
+    ``{"clip": "112830", "from": 0, "to": 6}`` – ``clip`` ist ein Teil des Dateinamens,
+    Zeiten in Sekunden der Rohdatei.
+    """
+    if not extras:
+        return segments
+    segs = list(segments)
+    for e in extras:
+        src = next((f for f in files if str(e.get("clip", "")) and str(e["clip"]) in f.name), None)
+        if src is None:
+            log.warning("Extra-Abschnitt: kein Clip passt zu %r", e.get("clip"))
+            continue
+        a, b = float(e.get("from", 0)), float(e.get("to", 0))
+        if b - a < MIN_PIECE:
+            continue
+        segs.append(Segment(source=src, src_in=a, src_out=b))
+        log.info("Extra-Abschnitt behalten: %s %.1f–%.1f s", src.name, a, b)
+    order = {f: i for i, f in enumerate(files)}
+    segs.sort(key=lambda s: (order.get(s.source, 0), s.src_in))
+    merged: list[Segment] = []
+    for s in segs:
+        last = merged[-1] if merged else None
+        if last is not None and last.source == s.source and s.src_in <= last.src_out + 0.05:
+            merged[-1] = last.model_copy(update={"src_out": max(last.src_out, s.src_out)})
+        else:
+            merged.append(s)
+    return merged
+
+
+def music_off_ranges(items, sentences: list[Sentence], clip_changes: list[float]) -> list[tuple[float, float]]:
+    """``"music_off": ["53-54"]`` → Zeitbereiche ohne Musik.
+
+    Endet am Ende des letzten Satzes, spätestens aber am nächsten Clipwechsel.
+    """
+    by_idx = {s.idx: s for s in sentences}
+    out = []
+    for item in items or []:
+        ids = sorted(i for i in parse_ids([item]) if i in by_idx)
+        if not ids:
+            continue
+        a = max(0.0, by_idx[ids[0]].start - 0.3)
+        b = by_idx[ids[-1]].end + 0.3
+        b = min([b] + [c for c in clip_changes if c > a + 1.0])
+        out.append((round(a, 3), round(b, 3)))
+    return out

@@ -79,6 +79,7 @@ class EDL(BaseModel):
     sfx: list[SoundCue] = Field(default_factory=list)
     transitions: list[Transition] = Field(default_factory=list)
     broll: list[BRollCue] = Field(default_factory=list)
+    music_off: list[tuple[float, float]] = Field(default_factory=list)  # Musik aus (Ausgabe-Timeline)
 
     @property
     def duration(self) -> float:

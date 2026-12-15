@@ -245,10 +245,19 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
                           f"duration=longest[mus]")
         else:
             chains.append(f"{music_labels[0]}anull[mus]")
+        if edl.music_off:
+            # Musik an diesen Stellen weich aus- und wieder einblenden (z. B. wenn im Auto gesungen wird)
+            f = 0.6
+            gain = "*".join(f"max(min(max(({a:.3f}-t)/{f},0),1),min(max((t-{b:.3f})/{f},0),1))"
+                            for a, b in edl.music_off)
+            chains.append(f"[mus]volume='{gain}':eval=frame[musoff]")
+            mus = "[musoff]"
+        else:
+            mus = "[mus]"
         fade_st = max(0.0, duration - mcfg.fade_out)
         chains.append(f"{voice_label}asplit=2[vmix][vkey]")
         chains.append(
-            f"[mus][vkey]sidechaincompress=threshold={mcfg.duck_threshold}:ratio={mcfg.duck_ratio}:"
+            f"{mus}[vkey]sidechaincompress=threshold={mcfg.duck_threshold}:ratio={mcfg.duck_ratio}:"
             f"attack={mcfg.duck_attack_ms}:release={mcfg.duck_release_ms},"
             f"afade=t=out:st={fade_st:.3f}:d={mcfg.fade_out}[duck]"
         )

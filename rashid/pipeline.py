@@ -18,7 +18,7 @@ from .music import load_library, plan_music
 from .planner import map_words_to_output, plan_from_silence, plan_from_words
 from .render import render
 from .transcribe import transcribe
-from .trim import apply_cuts, parse_ids
+from .trim import add_extra, apply_cuts, music_off_ranges, parse_ids
 from .zoom import plan_zooms
 
 log = get_logger("pipeline")
@@ -47,6 +47,10 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     files = collect_inputs(inputs)
     infos = probe_all(files)
     name = opts.name or files[0].stem[:40]
+    raw = None
+    if opts.direction_file is not None:
+        import json
+        raw = json.loads(opts.direction_file.read_text(encoding="utf-8"))
 
     segments: list[Segment] = []
     words_by_source: dict[Path, list[Word]] = {}
@@ -59,6 +63,9 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
         else:
             segments += plan_from_silence(info.path, audio, info.duration, cfg.cutting)
 
+    if isinstance(raw, dict) and raw.get("extra"):
+        segments = add_extra(segments, raw["extra"], [i.path for i in infos])
+
     total_in = sum(i.duration for i in infos)
     total_out = sum(s.duration for s in segments)
     log.info("Gesamt: %.1f s Rohmaterial → %.1f s (%.0f %% gekürzt)", total_in, total_out,
@@ -70,10 +77,6 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     # Transkript (vollständig, mit stabilen Satznummern) für Regie und Kürzungsliste
     (out_dir / f"{name}.transcript.txt").write_text(transcript_for_llm(captions, sentences), encoding="utf-8")
 
-    raw = None
-    if opts.direction_file is not None:
-        import json
-        raw = json.loads(opts.direction_file.read_text(encoding="utf-8"))
     if isinstance(raw, dict) and raw.get("cut"):
         segments, captions, sentences, removed = apply_cuts(segments, captions, sentences,
                                                             parse_ids(raw["cut"]), total_out)
@@ -95,7 +98,9 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     graphics, captions = direction.graphics, direction.captions
     graphics = _attach_images(graphics, cfg, work)
     broll = _resolve_broll(direction.broll, cfg)
+    clip_changes = [t.at for t in _clip_transitions(segments)]
     transitions = _clip_transitions(segments) if cfg.transitions.flash_on_clip_change else []
+    music_off = music_off_ranges(raw.get("music_off"), sentences, clip_changes) if isinstance(raw, dict) else []
     sfx = []
     if cfg.sfx.enabled:
         sfx = plan_sfx(graphics, _resolve(cfg.sfx.user_dir), work / "sfx", cfg.sfx.gain_db, segments,
@@ -110,7 +115,8 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     for fmt in opts.formats:
         edl = EDL(format=fmt, segments=[s.model_copy() for s in segments], captions=captions, music=music_cues,
                   graphics=graphics if fmt == "long" else [], sfx=sfx if fmt == "long" else [],
-                  transitions=transitions, broll=broll if fmt == "long" else [])
+                  transitions=transitions, broll=broll if fmt == "long" else [],
+                  music_off=music_off)
         edl_path = out_dir / f"{name}_{fmt}.edl.json"
         edl.save(edl_path)
         outputs.append(render_edl(edl, cfg, out_dir / f"{name}_{fmt}.mp4", work, captions=opts.captions))
