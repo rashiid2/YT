@@ -74,6 +74,14 @@ def plan_sfx(graphics: list[GraphicCue], user_dir: Path, cache_dir: Path, gain_d
             for i, _ in enumerate(items):
                 cues.append(SoundCue(file=sfx_file("click", user_dir, cache_dir),
                                      start=g.start + (6 + i * stagger) / fps, gain_db=gain_db - 4))
+        elif g.kind == "Celebration":
+            add("whoosh", g.start - 0.2, gain_db)
+            for i in range(6):  # Konfetti-Knaller
+                add("pop", g.start + 0.03 * i + (0.08 if i % 2 else 0), gain_db - 1 - i)
+            add("ping", g.start + 0.25, gain_db)
+        elif g.kind == "MapCard" and "progress" in g.props:
+            add("whoosh", g.start - 0.2, gain_db)
+            add("ping", g.start + 0.6 * g.duration, gain_db - 2)
         elif g.kind == "MapCard":
             frames = round(g.duration * fps)
             has_route = "from" in g.props

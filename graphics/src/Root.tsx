@@ -4,6 +4,7 @@ import {ListCard, ListCardProps} from './ListCard';
 import {BadgeCard, BadgeCardProps} from './BadgeCard';
 import {MapCard, MapCardProps} from './MapCard';
 import {ImageCard, ImageCardProps} from './ImageCard';
+import {Celebration, CelebrationProps} from './Celebration';
 
 const FPS = 30;
 
@@ -83,6 +84,16 @@ export const Root: React.FC = () => (
       durationInFrames={90}
       calculateMetadata={byDuration as never}
       defaultProps={{duration: 3, src: 'assets/beispiel.png', caption: 'Crispy Chicken', sublabel: 'Nhas', side: 'right'} as ImageCardProps}
+    />
+    <Composition
+      id="Celebration"
+      component={Celebration}
+      width={1920}
+      height={1080}
+      fps={FPS}
+      durationInFrames={90}
+      calculateMetadata={byDuration as never}
+      defaultProps={{duration: 3, words: ['ANGEKOMMEN!'], emoji: '🎉', side: 'right'} as CelebrationProps}
     />
   </>
 );

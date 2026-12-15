@@ -38,6 +38,7 @@ class MusicCue(BaseModel):
     start: float = 0.0          # Startzeit auf der Ausgabe-Timeline
     offset: float = 0.0         # ab welcher Sekunde im Track
     volume_db: float = -30
+    end: float | None = None    # Ausgabe-Timeline; None = bis zum Videoende
 
 
 class SoundCue(BaseModel):
@@ -49,7 +50,7 @@ class SoundCue(BaseModel):
 class GraphicCue(BaseModel):
     """Motion-Graphic-Overlay (gerendert von Remotion, siehe graphics/)."""
 
-    kind: Literal["KineticText", "ListCard", "BadgeCard", "MapCard", "ImageCard"]
+    kind: Literal["KineticText", "ListCard", "BadgeCard", "MapCard", "ImageCard", "Celebration"]
     start: float                # Ausgabe-Timeline
     duration: float
     props: dict = Field(default_factory=dict)  # Inhalt; "side" wird automatisch gesetzt

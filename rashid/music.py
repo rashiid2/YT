@@ -122,3 +122,37 @@ def plan_music(duration: float, tracks: list[Track], mood: str, cfg: Music, seed
         t += usable
         i += 1
     return cues
+
+
+def find_track(tracks: list[Track], query: str) -> Track | None:
+    """Track per Stichwort im Titel oder Dateinamen, z. B. "mii maker"."""
+    q = query.lower().split()
+    for t in tracks:
+        hay = f"{t.title} {t.file.stem}".lower().replace("_", " ")
+        if q and all(w in hay for w in q):
+            return t
+    return None
+
+
+def plan_sections(total: float, tracks: list[Track], sections: list[tuple[float, str]], default_mood: str,
+                  cfg: Music, seed: str) -> list[MusicCue]:
+    """Musik abschnittsweise: bis zum ersten Wechsel Standard-Stimmung, danach der genannte Track.
+
+    ``sections`` = [(Startzeit, Track-Stichwort oder Stimmung), ...]
+    """
+    bounds = [(0.0, None)] + sorted((max(0.0, a), q) for a, q in sections if a < total)
+    cues: list[MusicCue] = []
+    for k, (start, query) in enumerate(bounds):
+        end = bounds[k + 1][0] if k + 1 < len(bounds) else total
+        if end - start < 1.0:
+            continue
+        track = find_track(tracks, query) if query else None
+        if track is not None:
+            sub = plan_music(end - start, [track.model_copy(update={"moods": ["_x"]})], "_x", cfg, seed)
+            log.info("Musikwechsel ab %.1f s: %s", start, track.title or track.file.name)
+        else:
+            sub = plan_music(end - start, tracks, query or default_mood, cfg, seed)
+        for c in sub:
+            cues.append(c.model_copy(update={"start": round(c.start + start, 3),
+                                             "end": round(end, 3) if k + 1 < len(bounds) else None}))
+    return cues

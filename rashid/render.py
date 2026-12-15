@@ -232,11 +232,14 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         for k, cue in enumerate(edl.music):
             idx = next_input + k
             args += ["-i", str(cue.track)]
-            length = max(0.1, duration - cue.start)
+            stop = min(duration, cue.end) if cue.end is not None else duration
+            length = max(0.1, stop - cue.start)
+            fade_end = (f"afade=t=out:st={max(0.0, length - 1.2):.3f}:d=1.2,"
+                        if cue.end is not None and cue.end < duration else "")
             chains.append(
                 f"[{idx}:a:0]aresample={_SR},aformat=channel_layouts=stereo,"
                 f"atrim=start={cue.offset:.3f}:duration={length:.3f},asetpts=PTS-STARTPTS,"
-                f"afade=t=in:d={mcfg.fade_in},volume={cue.volume_db}dB,"
+                f"afade=t=in:d={mcfg.fade_in},{fade_end}volume={cue.volume_db}dB,"
                 f"adelay={int(cue.start * 1000)}:all=1[m{k}]"
             )
             music_labels.append(f"[m{k}]")

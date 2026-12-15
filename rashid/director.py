@@ -183,7 +183,19 @@ def to_cues(raw: dict, sentences: list[Sentence], segments: list[Segment], total
             props = {"title": str(g.get("title", "Heute geht es nach"))[:28], "to": to, "pins": pins}
             if home and home["name"].lower() != to["name"].lower():
                 props["from"] = home
-            cue = GraphicCue(kind="MapCard", start=start, duration=6.5 if pins else 4.5, props=props)
+            dur = 6.5 if pins else 4.5
+            if "progress" in g and "from" in props:
+                # Fortschritts-Update unterwegs: Auto fährt ein Stück weiter, kein Stadt-Zoom
+                props["progress"] = _clamp(float(g["progress"]), 0.0, 1.0)
+                props["progressFrom"] = _clamp(float(g.get("progress_from", 0) or 0), 0.0, props["progress"])
+                props["eta"] = str(g.get("eta", "") or "")[:18]
+                props["pins"] = []
+                dur = 4.0
+            cue = GraphicCue(kind="MapCard", start=start, duration=dur, props=props)
+        elif kind == "celebrate":
+            words = [str(w).upper()[:14] for w in (g.get("words") or ["ANGEKOMMEN!"])][:3]
+            cue = GraphicCue(kind="Celebration", start=start, duration=3.2,
+                             props={"words": words, "emoji": str(g.get("emoji", "🎉"))[:4]})
         elif kind == "image" and cfg.images.enabled:
             if not (g.get("prompt") or g.get("query")):
                 continue
@@ -252,7 +264,7 @@ def heuristic_highlights(sentences: list[Sentence], every: float) -> list[int]:
 def select_captions(words: list[Word], sentences: list[Sentence], ids: list[int],
                     graphics: list[GraphicCue]) -> list[Word]:
     chosen = [s for s in sentences if s.idx in set(ids)]
-    blocked = [(g.start, g.start + g.duration) for g in graphics if g.kind == "KineticText"]
+    blocked = [(g.start, g.start + g.duration) for g in graphics if g.kind in ("KineticText", "Celebration")]
     chosen = [s for s in chosen if not any(a < s.end and s.start < b for a, b in blocked)]
     return [w for w in words if any(s.start <= w.start <= s.end for s in chosen)]
 

@@ -14,7 +14,7 @@ from .graphics import render_all
 from .sfx import plan_sfx
 from .ingest import clip_id, collect_inputs, extract_audio, probe_all
 from .log import get_logger
-from .music import load_library, plan_music
+from .music import load_library, plan_music, plan_sections
 from .planner import map_words_to_output, plan_from_silence, plan_from_words
 from .render import render
 from .transcribe import transcribe
@@ -109,7 +109,12 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     music_cues = []
     if opts.music and cfg.music.enabled:
         tracks = load_library(_resolve(cfg.paths.music_dir), cfg.music)
-        music_cues = plan_music(total_out, tracks, opts.mood or cfg.music.default_mood, cfg.music, seed=name)
+        sections = _music_sections(raw.get("music") if isinstance(raw, dict) else None, segments, sentences)
+        if sections:
+            music_cues = plan_sections(total_out, tracks, sections, opts.mood or cfg.music.default_mood,
+                                       cfg.music, seed=name)
+        else:
+            music_cues = plan_music(total_out, tracks, opts.mood or cfg.music.default_mood, cfg.music, seed=name)
 
     outputs = []
     for fmt in opts.formats:
@@ -122,6 +127,30 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
         outputs.append(render_edl(edl, cfg, out_dir / f"{name}_{fmt}.mp4", work, captions=opts.captions))
         log.info("EDL gespeichert (zum Nachbearbeiten + `rashid render`): %s", edl_path)
     return outputs
+
+
+def _music_sections(items, segments: list[Segment], sentences) -> list[tuple[float, str]]:
+    """Regie ``"music": [{"clip": "144744", "track": "mii maker"}]`` (oder ``"sentence": 80``)."""
+    out = []
+    by_idx = {s.idx: s for s in sentences}
+    for item in items or []:
+        if not isinstance(item, dict) or not item.get("track"):
+            continue
+        at = None
+        if item.get("clip"):
+            pos = 0.0
+            for seg in segments:
+                if str(item["clip"]) in seg.source.name:
+                    at = pos
+                    break
+                pos += seg.duration
+        elif str(item.get("sentence", "")).isdigit() and int(item["sentence"]) in by_idx:
+            at = max(0.0, by_idx[int(item["sentence"])].start - 0.3)
+        if at is None:
+            log.warning("Musikwechsel: Stelle %s nicht gefunden", item)
+            continue
+        out.append((at, str(item["track"])))
+    return out
 
 
 def _clip_transitions(segments: list[Segment]) -> list[Transition]:

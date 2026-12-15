@@ -21,6 +21,9 @@ export type MapCardProps = {
   from?: Pt; // Startort der Route (optional)
   to: Pt; // Zielstadt
   pins?: Pt[]; // Orte in der Zielstadt (erscheinen nach dem Reinzoomen)
+  progress?: number; // Fortschritts-Update: Auto fährt bis hierhin (0–1), kein Zoom in die Stadt
+  progressFrom?: number; // ab hier (z. B. Stand vom letzten Update)
+  eta?: string; // z. B. "noch 1,5 h"
   side: 'left' | 'right';
 };
 
@@ -30,7 +33,7 @@ const W = 720;
 const H = 640;
 
 /** Animierte Karte: Route durch Deutschland, dann Zoom in die Zielstadt mit Pins. */
-export const MapCard: React.FC<MapCardProps> = ({title, from, to, pins = [], side}) => {
+export const MapCard: React.FC<MapCardProps> = ({title, from, to, pins = [], progress, progressFrom = 0, eta, side}) => {
   const frame = useCurrentFrame();
   const {fps, durationInFrames} = useVideoConfig();
   const [geo, setGeo] = useState<Geo | null>(null);
@@ -59,10 +62,14 @@ export const MapCard: React.FC<MapCardProps> = ({title, from, to, pins = [], sid
   const routeEnd = Math.round(durationInFrames * 0.42);
   const zoomStart = from ? routeEnd + 6 : 10;
   const zoomEnd = zoomStart + 24;
-  const route = from
+  const tracking = progress !== undefined && !!from;
+  const route = tracking
+    ? interpolate(frame, [8, Math.round(durationInFrames * 0.6)], [progressFrom, progress as number], {
+        extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.inOut(Easing.cubic)})
+    : from
     ? interpolate(frame, [10, routeEnd], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: Easing.inOut(Easing.cubic)})
     : 1;
-  const zoomT = interpolate(frame, [zoomStart, zoomEnd], [0, 1], {
+  const zoomT = tracking ? 0 : interpolate(frame, [zoomStart, zoomEnd], [0, 1], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
     easing: Easing.inOut(Easing.cubic),
@@ -71,7 +78,15 @@ export const MapCard: React.FC<MapCardProps> = ({title, from, to, pins = [], sid
   const [tx, ty] = proj(to.lon, to.lat);
   const cx = interpolate(zoomT, [0, 1], [W / 2, tx]);
   const cy = interpolate(zoomT, [0, 1], [H / 2, ty]);
-  const transform = `translate(${W / 2} ${H / 2}) scale(${zoom}) translate(${-cx} ${-cy})`;
+  let transform = `translate(${W / 2} ${H / 2}) scale(${zoom}) translate(${-cx} ${-cy})`;
+  let trackZoom = 1;
+  if (tracking && from) {
+    // Fortschritts-Karte: auf die Strecke einpassen statt ganz Deutschland
+    const [fx0, fy0] = proj(from.lon, from.lat);
+    const dist = Math.hypot(fx0 - tx, fy0 - ty);
+    trackZoom = Math.max(1, Math.min(5, (W * 0.6) / Math.max(1, dist)));
+    transform = `translate(${W / 2} ${H / 2 + 30}) scale(${trackZoom}) translate(${-(fx0 + tx) / 2} ${-(fy0 + ty) / 2})`;
+  }
 
   const path = (ring: number[][]) => ring.map(([lon, lat], i) => `${i ? 'L' : 'M'}${proj(lon, lat).join(',')}`).join('') + 'Z';
   const line = (l: number[][]) => l.map(([lon, lat], i) => `${i ? 'L' : 'M'}${proj(lon, lat).join(',')}`).join('');
@@ -87,8 +102,8 @@ export const MapCard: React.FC<MapCardProps> = ({title, from, to, pins = [], sid
     const t = route;
     car = [(1 - t) * (1 - t) * fx + 2 * (1 - t) * t * mx + t * t * tx, (1 - t) * (1 - t) * fy + 2 * (1 - t) * t * my + t * t * ty];
   }
-  const inv = 1 / zoom; // Größen im Kartenraum konstant halten
-  const pinDrop = spring({frame: frame - (from ? routeEnd - 4 : 6), fps, config: {damping: 10, stiffness: 200}});
+  const inv = 1 / (tracking ? trackZoom : zoom); // Größen im Kartenraum konstant halten
+  const pinDrop = spring({frame: frame - (from && !tracking ? routeEnd - 4 : 6), fps, config: {damping: 10, stiffness: 200}});
 
   return (
     <AbsoluteFill style={{justifyContent: 'center', alignItems: side === 'left' ? 'flex-start' : 'flex-end', padding: '0 80px'}}>
@@ -109,7 +124,7 @@ export const MapCard: React.FC<MapCardProps> = ({title, from, to, pins = [], sid
             {title ?? 'Route'}
           </div>
           <div style={{fontSize: 30, fontWeight: 900, color: INK}}>
-            {zoomT > 0.5 ? to.name : from ? `${from.name} → ${to.name}` : to.name}
+            {tracking && eta ? eta : zoomT > 0.5 ? to.name : from ? `${from.name} → ${to.name}` : to.name}
           </div>
         </div>
         <svg width={W} height={H} style={{display: 'block'}}>
@@ -137,20 +152,25 @@ export const MapCard: React.FC<MapCardProps> = ({title, from, to, pins = [], sid
             ))}
             {from ? (
               <>
+                {tracking ? (
+                  <path d={routeD} fill="none" stroke={INK} strokeWidth={4 * inv} opacity={0.18}
+                    strokeDasharray={`${10 * inv} ${10 * inv}`} strokeLinecap="round" />
+                ) : null}
                 <path d={routeD} fill="none" stroke={ACCENT} strokeWidth={5 * inv} strokeDasharray={`${14 * inv} ${10 * inv}`}
                   pathLength={1} style={{strokeDasharray: `${route} 1`}} strokeLinecap="round" opacity={1 - zoomT} />
                 <circle cx={proj(from.lon, from.lat)[0]} cy={proj(from.lon, from.lat)[1]} r={9 * inv} fill={INK} opacity={1 - zoomT} />
                 <text x={proj(from.lon, from.lat)[0] + 14 * inv} y={proj(from.lon, from.lat)[1] + 8 * inv} fontSize={24 * inv} fontWeight={800} fill={INK} opacity={1 - zoomT}>
                   {from.name}
                 </text>
-                {car && route < 1 ? (
+                {car && (route < 1 || tracking) ? (
                   <text x={car[0]} y={car[1]} fontSize={38 * inv} textAnchor="middle" dominantBaseline="middle">🚗</text>
                 ) : null}
               </>
             ) : null}
             <g transform={`translate(${tx} ${ty}) scale(${inv * pinDrop})`} opacity={1 - zoomT * 0.6}>
               <circle r={12} fill={ACCENT} stroke="white" strokeWidth={4} />
-              <text x={18} y={8} fontSize={26} fontWeight={900} fill={INK}>{zoomT < 0.5 ? to.name : ''}</text>
+              <text x={tracking && from && from.lon > to.lon ? -18 : 18} y={8} fontSize={26} fontWeight={900} fill={INK}
+                textAnchor={tracking && from && from.lon > to.lon ? 'end' : 'start'}>{zoomT < 0.5 ? to.name : ''}</text>
             </g>
             {pins.map((pin, i) => {
               const [px, py] = proj(pin.lon, pin.lat);
