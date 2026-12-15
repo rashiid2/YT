@@ -132,7 +132,7 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
                 before = [q for t, q in sections if t <= span[0]]
                 sections = [(t, q) for t, q in sections if not span[0] <= t < span[1]]
                 sections.append((span[0], montage_song))
-                if span[1] < total_out - 1.0:
+                if span[1] < total_out - 1.0 and not any(span[1] - 0.5 <= t <= span[1] + 1.5 for t, _ in sections):
                     sections.append((span[1], before[-1] if before else (opts.mood or cfg.music.default_mood)))
         if sections:
             music_cues = plan_sections(total_out, tracks, sections, opts.mood or cfg.music.default_mood,
