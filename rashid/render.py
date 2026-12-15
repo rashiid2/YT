@@ -84,12 +84,18 @@ def _select_expr(run: _Run, shift: float = 0.0) -> str:
     return "+".join(parts)
 
 
-def _geometry(info: MediaInfo, fmt: str, w: int, h: int) -> str:
+def _geometry(info: MediaInfo, fmt: str, w: int, h: int, seg: Segment | None = None) -> str:
     sw, sh = info.display_size
     if fmt == "short" and sw > sh:
-        # Querformat → 9:16: Mitte ausschneiden (Phase 2: folgt dem Gesicht)
-        crop_w = int(sh * w / h) // 2 * 2
-        return f"crop={crop_w}:{sh}:(iw-{crop_w})/2:0,scale={w}:{h}:flags=lanczos,setsar=1"
+        # Querformat → 9:16: Ausschnitt folgt dem Gesicht (focus_x/y), Punch-in über ``zoom``
+        z = max(1.0, seg.zoom if seg else 1.0)
+        crop_h = int(sh / z) // 2 * 2
+        crop_w = int(crop_h * w / h) // 2 * 2
+        fx = seg.focus_x if seg else 0.5
+        fy = seg.focus_y if seg else 0.45
+        x = int(min(max(fx * sw - crop_w / 2, 0), sw - crop_w))
+        y = int(min(max(fy * sh - crop_h / 2, 0), sh - crop_h))
+        return f"crop={crop_w}:{crop_h}:{x}:{y},scale={w}:{h}:flags=lanczos,setsar=1"
     return (f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,"
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
 
@@ -180,7 +186,9 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
     size = cfg.render.long if edl.format == "long" else cfg.render.short
     w, h, fps = size.width, size.height, cfg.render.fps
     snap_to_frames(edl, fps)
-    runs = _runs(edl.segments)
+    # 9:16: jeder Abschnitt eigener Run, damit der Ausschnitt pro Schnitt dem Gesicht folgt
+    runs = _runs(edl.segments) if edl.format == "long" else [_Run(s.source, s.src_in, s.src_out, [s])
+                                                             for s in edl.segments]
     infos: dict[Path, MediaInfo] = {}
 
     hwaccel = ["-hwaccel", "videotoolbox"] if platform.system() == "Darwin" else []
@@ -190,7 +198,8 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         info = infos.setdefault(run_.source, probe(run_.source))
         args += [*hwaccel, "-ss", f"{run_.start:.4f}", "-t", f"{run_.end - run_.start + 0.5:.4f}",
                  "-i", str(run_.source)]
-        geometry = _zoom_filter(run_, info, w, h, fps) or _geometry(info, edl.format, w, h)
+        geometry = _zoom_filter(run_, info, w, h, fps) or _geometry(
+            info, edl.format, w, h, run_.segments[0] if edl.format == "short" else None)
         chains.append(
             f"[{i}:v:{info.video_index}]fps={fps},select='{_select_expr(run_, 0.5 / fps)}',setpts=N/{fps}/TB,"
             f"{geometry},format=yuv420p[v{i}]"

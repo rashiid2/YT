@@ -39,7 +39,8 @@ def cut_ranges(sentences: list[Sentence], ids: set[int], total: float) -> list[t
             continue
         prev_end = sentences[i - 1].end if i > 0 else 0.0
         a = 0.0 if i == 0 else max(prev_end + 0.04, s.start - 0.12)
-        b = sentences[i + 1].start - 0.06 if i + 1 < len(sentences) else total
+        # nur die Sprechzeit + kurze Pause: stumme Bildteile (Extra, Musik-Edit) dazwischen bleiben
+        b = min(sentences[i + 1].start - 0.06, s.end + 0.3) if i + 1 < len(sentences) else min(total, s.end + 0.3)
         if b > a:
             ranges.append((a, b))
     ranges.sort()
@@ -152,4 +153,24 @@ def music_off_ranges(items, sentences: list[Sentence], clip_changes: list[float]
         b = by_idx[ids[-1]].end + 0.3
         b = min([b] + [c for c in clip_changes if c > a + 1.0])
         out.append((round(a, 3), round(b, 3)))
+    return out
+
+
+def extract_sentences(segments: list[Segment], sentences: list[Sentence], ids: set[int]) -> list[Segment]:
+    """Kopien der Segment-Stücke, die die genannten Sätze abdecken (in der Reihenfolge von ``ids``)."""
+    out: list[Segment] = []
+    by_idx = {s.idx: s for s in sentences}
+    for i in ids if isinstance(ids, list) else sorted(ids):
+        s = by_idx.get(i)
+        if s is None:
+            continue
+        a, b = s.start - 0.08, s.end + 0.15
+        offset = 0.0
+        for seg in segments:
+            o0, o1 = offset, offset + seg.duration
+            offset = o1
+            lo, hi = max(a, o0), min(b, o1)
+            if hi - lo >= MIN_PIECE:
+                out.append(seg.model_copy(update={"src_in": round(seg.src_in + lo - o0, 6),
+                                                  "src_out": round(seg.src_in + hi - o0, 6)}))
     return out

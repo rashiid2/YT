@@ -36,14 +36,16 @@ def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")")
 
 
-def group_words(words: list[Word], cfg: Captions) -> list[list[Word]]:
+def group_words(words: list[Word], cfg: Captions, fmt: str = "long") -> list[list[Word]]:
+    max_words = cfg.short_max_words if fmt == "short" else cfg.max_words
+    max_chars = cfg.short_max_chars if fmt == "short" else cfg.max_chars
     groups: list[list[Word]] = []
     for w in words:
         cur = groups[-1] if groups else None
         if (
             cur is None
-            or len(cur) >= cfg.max_words
-            or len(" ".join(x.text for x in cur + [w])) > cfg.max_chars
+            or len(cur) >= max_words
+            or len(" ".join(x.text for x in cur + [w])) > max_chars
             or w.start - cur[-1].end > _MAX_GAP
             or cur[-1].text.endswith(_SENTENCE_END)
         ):
@@ -70,7 +72,7 @@ def build_ass(words: list[Word], cfg: Captions, width: int, height: int, fmt: st
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     lines = []
-    groups = group_words(words, cfg)
+    groups = group_words(words, cfg, fmt)
     for gi, group in enumerate(groups):
         next_start = groups[gi + 1][0].start if gi + 1 < len(groups) else group[-1].end + _HOLD
         group_end = min(group[-1].end + _HOLD, next_start)

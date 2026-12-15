@@ -37,6 +37,8 @@ captions:
   highlight_every: 10      # grob ein Untertitel-Satz alle X Sekunden
   max_words: 4             # Wörter pro Untertitel-Einblendung
   max_chars: 26
+  short_max_words: 3
+  short_max_chars: 15
   font: "Arial Black"
   uppercase: true
   color: "&H00FFFFFF"      # ASS-Farben: &HAABBGGRR – schon gesprochene Wörter
@@ -47,7 +49,7 @@ captions:
   shadow: 2
   pop_ms: 90               # kurzer Pop-Effekt beim Erscheinen
   # Größe/Position relativ zur Bildhöhe
-  short_size: 0.055
+  short_size: 0.047
   short_margin_v: 0.30
   long_size: 0.048
   long_margin_v: 0.07

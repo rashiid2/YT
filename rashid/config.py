@@ -46,6 +46,8 @@ class Captions(BaseModel):
     highlight_every: float = 10.0
     max_words: int = 4
     max_chars: int = 26
+    short_max_words: int = 3       # 9:16 ist schmal: kürzere Einblendungen
+    short_max_chars: int = 15
     font: str = "Arial Black"
     uppercase: bool = True
     color: str = "&H00FFFFFF"
@@ -55,7 +57,7 @@ class Captions(BaseModel):
     outline: int = 6
     shadow: int = 2
     pop_ms: int = 90
-    short_size: float = 0.055
+    short_size: float = 0.047
     short_margin_v: float = 0.30
     long_size: float = 0.048
     long_margin_v: float = 0.07

@@ -92,6 +92,11 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     # Transkript (vollständig, mit stabilen Satznummern) für Regie und Kürzungsliste
     (out_dir / f"{name}.transcript.txt").write_text(transcript_for_llm(captions, sentences), encoding="utf-8")
 
+    hook: list[Segment] = []
+    if isinstance(raw, dict) and raw.get("hook"):
+        # Hook: diese Sätze zusätzlich ganz an den Anfang (TikTok: stärkste Stelle zuerst)
+        from .trim import extract_sentences
+        hook = extract_sentences(segments, sentences, parse_ids(raw["hook"]))
     if isinstance(raw, dict) and raw.get("cut"):
         segments, captions, sentences, removed = apply_cuts(segments, captions, sentences,
                                                             parse_ids(raw["cut"]), total_out)
@@ -99,8 +104,14 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
         (out_dir / f"{name}.gekuerzt.txt").write_text(
             "\n".join(f"[{s.idx}] {s.text}" for s in removed) + "\n", encoding="utf-8")
         log.info("Nach Kürzung: %.1f s", total_out)
+    if hook:
+        segments = hook + segments
+        total_out = sum(s.duration for s in segments)
+        captions = map_words_to_output(segments, words_by_source, cfg.cutting.filler_words)
+        sentences = split_sentences(captions, breaks=[t.at for t in _clip_transitions(segments)])
+        log.info("Hook vorne: %.1f s, gesamt %.1f s", sum(s.duration for s in hook), total_out)
 
-    if "long" in opts.formats and cfg.zoom.enabled:
+    if cfg.zoom.enabled:
         faces: dict[Path, list[FaceSample]] = {
             info.path: track_faces(info, work / "faces", cfg.zoom.face_sample_fps) for info in infos
         }
