@@ -1,8 +1,11 @@
 # Kopiere nach config/local.yaml – deine persönlichen Einstellungen (überschreiben default.yaml).
 transcription:
-  vocabulary: [EVO Land, Vlog, Digga, Bro]
+  vocabulary: [EVO Land, Nhas City Chicken, Vlog, Digga, Bro]
   corrections:
     "Ivo Land": "EVO Land"
     "Evoland": "EVO Land"
     "Evo Land": "EVO Land"
     "Blog": "Vlog"
+    "NaCityChicken": "Nhas City Chicken"
+    "Nas City Chicken": "Nhas City Chicken"
+    "Beste Lippe": "Beste Leben"

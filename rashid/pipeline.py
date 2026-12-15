@@ -8,7 +8,7 @@ from pathlib import Path
 from .captions import write_ass
 from .config import Config
 from .edl import EDL, Segment, Transition, Word
-from .director import direct
+from .director import direct, split_sentences, transcript_for_llm
 from .faces import FaceSample, track_faces
 from .graphics import render_all
 from .sfx import plan_sfx
@@ -18,6 +18,7 @@ from .music import load_library, plan_music
 from .planner import map_words_to_output, plan_from_silence, plan_from_words
 from .render import render
 from .transcribe import transcribe
+from .trim import apply_cuts, parse_ids
 from .zoom import plan_zooms
 
 log = get_logger("pipeline")
@@ -63,27 +64,34 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     log.info("Gesamt: %.1f s Rohmaterial → %.1f s (%.0f %% gekürzt)", total_in, total_out,
              100 * (1 - total_out / total_in) if total_in else 0)
 
+    captions = map_words_to_output(segments, words_by_source, cfg.cutting.filler_words)
+    sentences = split_sentences(captions)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Transkript (vollständig, mit stabilen Satznummern) für Regie und Kürzungsliste
+    (out_dir / f"{name}.transcript.txt").write_text(transcript_for_llm(captions, sentences), encoding="utf-8")
+
+    raw = None
+    if opts.direction_file is not None:
+        import json
+        raw = json.loads(opts.direction_file.read_text(encoding="utf-8"))
+    if isinstance(raw, dict) and raw.get("cut"):
+        segments, captions, sentences, removed = apply_cuts(segments, captions, sentences,
+                                                            parse_ids(raw["cut"]), total_out)
+        total_out = sum(s.duration for s in segments)
+        (out_dir / f"{name}.gekuerzt.txt").write_text(
+            "\n".join(f"[{s.idx}] {s.text}" for s in removed) + "\n", encoding="utf-8")
+        log.info("Nach Kürzung: %.1f s", total_out)
+
     if "long" in opts.formats and cfg.zoom.enabled:
         faces: dict[Path, list[FaceSample]] = {
             info.path: track_faces(info, work / "faces", cfg.zoom.face_sample_fps) for info in infos
         }
         plan_zooms(segments, faces, cfg.zoom)
 
-    captions = map_words_to_output(segments, words_by_source, cfg.cutting.filler_words)
-
     if not opts.graphics:
         cfg = cfg.model_copy(deep=True)
         cfg.graphics.enabled = False
-    raw = None
-    if opts.direction_file is not None:
-        import json
-        raw = json.loads(opts.direction_file.read_text(encoding="utf-8"))
-    else:
-        # Transkript für externe Regie (z. B. Claude) ablegen
-        from .director import transcript_for_llm
-        (out_dir / f"{name}.transcript.txt").parent.mkdir(parents=True, exist_ok=True)
-        (out_dir / f"{name}.transcript.txt").write_text(transcript_for_llm(captions), encoding="utf-8")
-    direction = direct(captions, segments, total_out, cfg, raw)
+    direction = direct(captions, segments, total_out, cfg, raw, sentences)
     graphics, captions = direction.graphics, direction.captions
     graphics = _attach_images(graphics, cfg, work)
     broll = _resolve_broll(direction.broll, cfg)

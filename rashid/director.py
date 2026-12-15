@@ -257,17 +257,19 @@ def select_captions(words: list[Word], sentences: list[Sentence], ids: list[int]
     return [w for w in words if any(s.start <= w.start <= s.end for s in chosen)]
 
 
-def transcript_for_llm(captions: list[Word]) -> str:
-    return "\n".join(f"[{s.idx}] ({s.start:.1f}s) {s.text}" for s in split_sentences(captions))
+def transcript_for_llm(captions: list[Word], sentences: list[Sentence] | None = None) -> str:
+    sents = sentences if sentences is not None else split_sentences(captions)
+    return "\n".join(f"[{s.idx}] ({s.start:.1f}s) {s.text}" for s in sents)
 
 
 def direct(captions: list[Word], segments: list[Segment], total: float, cfg: Config,
-           raw: dict | None = None) -> Direction:
+           raw: dict | None = None, sentences: list[Sentence] | None = None) -> Direction:
     """Grafiken und Untertitel-Auswahl für das ganze Video.
 
     ``raw`` = fertige Regie-Anweisung (z. B. von Claude oder von Hand) statt LLM-Aufruf.
     """
-    sentences = split_sentences(captions)
+    if sentences is None:
+        sentences = split_sentences(captions)
     if raw is not None:
         log.info("Regie aus Datei")
         return apply_direction(raw, captions, sentences, segments, total, cfg)
