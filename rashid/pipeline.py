@@ -72,7 +72,7 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
              100 * (1 - total_out / total_in) if total_in else 0)
 
     captions = map_words_to_output(segments, words_by_source, cfg.cutting.filler_words)
-    sentences = split_sentences(captions)
+    sentences = split_sentences(captions, breaks=[t.at for t in _clip_transitions(segments)])
     out_dir.mkdir(parents=True, exist_ok=True)
     # Transkript (vollständig, mit stabilen Satznummern) für Regie und Kürzungsliste
     (out_dir / f"{name}.transcript.txt").write_text(transcript_for_llm(captions, sentences), encoding="utf-8")

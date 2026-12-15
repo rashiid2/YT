@@ -27,14 +27,18 @@ class Sentence:
     text: str
 
 
-def split_sentences(words: list[Word], max_gap: float = 0.8, max_words: int = 28) -> list[Sentence]:
+def split_sentences(words: list[Word], max_gap: float = 0.8, max_words: int = 28,
+                    breaks: list[float] | None = None) -> list[Sentence]:
+    """``breaks`` = Zeitpunkte (z. B. Clipwechsel), an denen immer ein neuer Satz beginnt."""
     sentences: list[Sentence] = []
     cur: list[Word] = []
+    breaks = sorted(breaks or [])
     for i, w in enumerate(words):
         cur.append(w)
         nxt = words[i + 1] if i + 1 < len(words) else None
         if (nxt is None or w.text.endswith(_SENT_END) or nxt.start - w.end > max_gap
-                or len(cur) >= max_words):
+                or len(cur) >= max_words
+                or any(w.start < b <= nxt.start for b in breaks)):
             sentences.append(Sentence(len(sentences) + 1, cur[0].start, cur[-1].end,
                                       " ".join(x.text for x in cur)))
             cur = []
