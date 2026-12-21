@@ -101,7 +101,7 @@ function showLogin() {
     } catch (e) { toast(e.message, true); }
   };
   $("#go").onclick = go;
-  $("#pin").onkeydown = (e) => e.key === "Enter" && go();
+  $("#pin").onkeydown = (e) => { if (e.key === "Enter") go(); };
   $("#pin").focus();
 }
 
