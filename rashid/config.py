@@ -147,6 +147,18 @@ class Graphics(BaseModel):
     max_per_minute: float = 8.0
 
 
+class BrainCfg(BaseModel):
+    file: Path = Path("library/brain/regeln.yaml")   # Rashids gelernte Regeln (siehe rashid/brain.py)
+
+
+class Web(BaseModel):
+    data_dir: Path = Path("data")        # Projekte, hochgeladene Clips, Datenbank der App
+    host: str = "0.0.0.0"
+    port: int = 8765
+    pin: str = ""                        # leer = RASHID_PIN aus der Umgebung; beides leer = kein Schutz
+    max_parallel_jobs: int = 1           # 16 GB RAM: immer nur ein Schnitt gleichzeitig
+
+
 class Size(BaseModel):
     width: int
     height: int
@@ -180,6 +192,8 @@ class Config(BaseModel):
     images: Images = Images()
     maps: Maps = Maps()
     render: Render = Render()
+    brain: BrainCfg = BrainCfg()
+    web: Web = Web()
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:

@@ -1,4 +1,4 @@
-"""Kommandozeile: `rashid edit`, `rashid render`, `rashid music`."""
+"""Kommandozeile: `rashid edit`, `rashid render`, `rashid regie`, `rashid web`, `rashid music`."""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ def _cmd_edit(args: argparse.Namespace) -> None:
         formats=formats, name=args.name, mood=args.mood, music=not args.no_music,
         captions=not args.no_captions, use_transcript=not args.no_transcript,
         graphics=not args.no_graphics, direction_file=args.direction,
+        transcript_only=args.transcript_only,
     ))
     for out in outputs:
         print(out)
@@ -36,6 +37,35 @@ def _cmd_render(args: argparse.Namespace) -> None:
     output = args.output or args.edl.with_name(args.edl.name.replace(".edl.json", "") + ".mp4")
     work = cfg.paths.work_dir if cfg.paths.work_dir.is_absolute() else REPO_ROOT / cfg.paths.work_dir
     print(render_edl(edl, cfg, output, work, captions=not args.no_captions))
+
+
+def _cmd_regie(args: argparse.Namespace) -> None:
+    import json
+
+    from . import regie
+
+    cfg = load_config(args.config)
+    brain = regie.brain_for(cfg)
+    transcript = args.transcript.read_text(encoding="utf-8")
+    if args.previous:
+        previous = json.loads(args.previous.read_text(encoding="utf-8"))
+        feedback = args.feedback_file.read_text(encoding="utf-8") if args.feedback_file else (args.feedback or "")
+        if not feedback.strip():
+            raise ValueError("Zum Überarbeiten braucht der Regisseur Feedback (--feedback oder --feedback-file)")
+        history = json.loads(args.history.read_text(encoding="utf-8")) if args.history else []
+        old = args.previous_transcript.read_text(encoding="utf-8") if args.previous_transcript else None
+        result = regie.revise(transcript, previous, feedback, cfg, brain, history, old)
+    else:
+        result = regie.plan(transcript, cfg, brain, args.feedback or "")
+    print(regie.save_result(result, args.output))
+    if result.antwort:
+        log.info("Regisseur: %s", result.antwort)
+
+
+def _cmd_web(args: argparse.Namespace) -> None:
+    from .web.server import serve
+
+    serve(load_config(args.config), host=args.host, port=args.port, config_file=args.config)
 
 
 def _cmd_music(args: argparse.Namespace) -> None:
@@ -70,6 +100,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Regie-Datei (JSON mit graphics/captions) statt Sprachmodell")
     e.add_argument("--no-transcript", action="store_true",
                    help="ohne Whisper nur nach Stille schneiden (keine Untertitel, keine Füllwörter)")
+    e.add_argument("--transcript-only", action="store_true",
+                   help="nur transkribieren (Transkript mit Satznummern für die Regie), nicht rendern")
     e.set_defaults(func=_cmd_edit)
 
     r = sub.add_parser("render", help="eine (ggf. von Hand angepasste) EDL neu rendern")
@@ -77,6 +109,22 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("-o", "--output", type=Path)
     r.add_argument("--no-captions", action="store_true")
     r.set_defaults(func=_cmd_render)
+
+    g = sub.add_parser("regie", help="Regie per Sprachmodell planen oder nach Feedback überarbeiten")
+    g.add_argument("transcript", type=Path, help="Transkript aus `rashid edit --transcript-only`")
+    g.add_argument("-o", "--output", type=Path, required=True, help="Ziel-Regiedatei (JSON)")
+    g.add_argument("--previous", type=Path, help="bisherige Regie (zum Überarbeiten)")
+    g.add_argument("--feedback", help="Feedback bzw. Wünsche als Text")
+    g.add_argument("--feedback-file", type=Path, help="Feedback aus Datei")
+    g.add_argument("--previous-transcript", type=Path,
+                   help="Transkript, auf das sich die bisherige Regie bezieht (wenn neue Clips dazukamen)")
+    g.add_argument("--history", type=Path, help="JSON-Liste mit früherem Feedback in diesem Projekt")
+    g.set_defaults(func=_cmd_regie)
+
+    w = sub.add_parser("web", help="Web-App starten (im Browser/Handy bedienbar)")
+    w.add_argument("--host", help="Adresse (Standard aus config: 0.0.0.0)")
+    w.add_argument("--port", type=int, help="Port (Standard 8765)")
+    w.set_defaults(func=_cmd_web)
 
     m = sub.add_parser("music", help="Musikbibliothek anzeigen")
     m.set_defaults(func=_cmd_music)

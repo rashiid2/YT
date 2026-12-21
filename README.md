@@ -15,6 +15,15 @@ Architektur, Tech-Stack und Bau-Phasen: [docs/BAUPLAN.md](docs/BAUPLAN.md).
 - Eigene Wortliste für Namen und feste Korrekturen (`config/local.yaml`, Vorlage `local.example.yaml`)
 - Export 16:9 (1920×1080, Standard) und 9:16 (1080×1920), Hardware-Encoding über VideoToolbox
 
+## Als App (Browser + Handy)
+
+```bash
+RASHID_PIN=1234 rashid web
+```
+
+Projekte, Uploads, Bibliothek, Feedback-Runden und das Gedächtnis des Agenten im Browser und als
+Homescreen-App auf dem iPhone. Details und Tailscale-Anleitung: [docs/WEBAPP.md](docs/WEBAPP.md).
+
 ## Einrichtung (einmalig)
 
 ```bash
