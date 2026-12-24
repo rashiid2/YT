@@ -23,6 +23,11 @@ echo "==> Virtuelle Umgebung .venv anlegen"
 source .venv/bin/activate
 pip install --upgrade pip
 pip install -e '.[mac,images-mac,web,dev]'
+python -c "from rashid.faces import opencv_status as s; ok, d = s(); print('   Gesichtserkennung:', d); raise SystemExit(0 if ok else 1)" || {
+  echo "   OpenCV reparieren …"
+  pip uninstall -y opencv-python opencv-python-headless opencv-contrib-python || true
+  pip install -e '.[mac,images-mac,web,dev]'
+}
 
 echo "==> Prüfen: VideoToolbox-Encoder und libass"
 ffmpeg -hide_banner -encoders | grep -q h264_videotoolbox && echo "   VideoToolbox: ok"

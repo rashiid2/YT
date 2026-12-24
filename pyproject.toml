@@ -8,6 +8,7 @@ dependencies = [
   "opencv-python-headless>=4.8,<5",  # Gesichtserkennung (Haar-Cascades sind in 4.x enthalten)
   "numpy>=1.26",
   "PyYAML>=6.0",
+  "librosa>=0.10",                   # Beat-Erkennung für Musik-Edits
 ]
 
 [project.optional-dependencies]
@@ -16,7 +17,9 @@ mac = ["mlx-whisper>=0.4"]
 # Plattformunabhängiger Fallback (CPU)
 cpu = ["faster-whisper>=1.0"]
 # Bildgenerierung: mflux (FLUX schnell) auf dem Mac, diffusers (SD-Turbo) als CPU-Fallback
-images-mac = ["mflux>=0.9"]
+# mflux zieht opencv-python nach – auf 4.x begrenzen, sonst überschreibt OpenCV 5 (ohne Haar-Cascades)
+# das funktionierende OpenCV und die Gesichtserkennung bricht ab.
+images-mac = ["mflux>=0.9", "opencv-python>=4.10,<5"]
 images-cpu = ["torch>=2.3", "diffusers>=0.30", "transformers>=4.44", "accelerate>=0.33"]
 # Web-App (`rashid web`): im Browser und als App auf dem Handy
 web = ["fastapi>=0.110", "uvicorn>=0.29"]

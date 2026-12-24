@@ -88,6 +88,8 @@ llm:
   temperature: 0.2
   timeout: 600
   no_think: true           # Qwen3-Denkmodus aus (schneller)
+  max_context: 32768       # Ollama: Kontextfenster wächst mit dem Transkript bis hierhin
+  keep_alive: 0            # Ollama: Modell nach der Regie sofort entladen (RAM fürs Rendern)
 
 graphics:
   enabled: true

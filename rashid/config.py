@@ -136,6 +136,8 @@ class LLM(BaseModel):
     model: str = "qwen3:8b"
     temperature: float = 0.2
     timeout: float = 600
+    max_context: int = 32768    # Obergrenze Kontextfenster bei Ollama (16 GB RAM: 32k reicht für ~40 Min.)
+    keep_alive: int | str = 0   # Ollama: Modell nach der Antwort entladen, damit das Rendern den RAM hat
     no_think: bool = True  # Qwen3: "Denk-Modus" aus → viel schneller, reicht für diese Aufgabe
 
 

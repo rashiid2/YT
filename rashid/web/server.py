@@ -503,6 +503,10 @@ def system_status(cfg: Config, data_dir: Path, brain: Brain) -> dict:
                else "faster-whisper" if importlib.util.find_spec("faster_whisper") else "")
     add("Spracherkennung", bool(whisper), whisper or "kein Whisper installiert", "./scripts/setup_mac.sh")
 
+    from ..faces import OPENCV_FIX, opencv_status
+    cv_ok, cv_detail = opencv_status()
+    add("Gesichtserkennung", cv_ok, cv_detail, OPENCV_FIX)
+
     if cfg.llm.backend == "claude-cli":
         exe = shutil.which("claude")
         add("Regisseur (Claude)", bool(exe), f"Claude Code, Modell {cfg.llm.claude_model}" if exe else "Claude Code fehlt",

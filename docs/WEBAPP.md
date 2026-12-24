@@ -14,6 +14,16 @@ RASHID_PIN=1234 rashid web          # einmalig von Hand
 Danach im Browser: http://localhost:8765. Unter **System** zeigt die App alle Adressen und prüft,
 ob alles bereit ist (FFmpeg, Spracherkennung, Regisseur, Grafiken, Speicherplatz).
 
+## Aktualisieren
+
+```bash
+cd rashid
+./scripts/update_mac.sh
+```
+
+Holt den neuesten Code, bringt die Python-Pakete in Ordnung (inkl. OpenCV-Reparatur) und startet die App neu.
+Projekte, Clips, Transkripte, Versionen, Bibliothek und Gedächtnis bleiben erhalten.
+
 ## Vom Handy aus, von überall (Tailscale, kostenlos)
 
 1. Tailscale auf dem Mac installieren (https://tailscale.com/download) und anmelden.
