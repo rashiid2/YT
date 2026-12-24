@@ -32,6 +32,9 @@ hält ihn zusätzlich wach, solange Rashid läuft).
   „Video schneiden lassen“ → Transkript → Regie (mit deinen Regeln) → Rendern.
 - **Feedback:** Unter jeder Version einfach schreiben, was anders werden soll. Der Regisseur baut die
   nächste Version, erklärt, was er geändert hat, und stellt Rückfragen, wenn etwas unklar ist.
+- **Shorts:** Auf der Projektseite „Shorts machen“ antippen. Der Regisseur sucht die Highlights aus den
+  Clips und baut 1–5 ganz kurze 9:16-Videos, je mit Post-Text zum Kopieren. Gefällt etwas nicht,
+  schreibst du es dazu und startest eine neue Runde. YouTube-Name und Look: `shorts` in `config/default.yaml`.
 - **Gedächtnis:** Alle Regeln, die der Agent über deinen Stil weiß. Aus Feedback schlägt er neue Regeln
   vor, die du mit einem Tipp bestätigst oder verwirfst. Gespeichert in `library/brain/regeln.yaml`.
 - **Bibliothek:** Musik (mit Stimmungen wie default/hype/song und Notizen), Soundeffekte, Bilder.

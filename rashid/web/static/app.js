@@ -138,6 +138,7 @@ async function renderProjects() {
 }
 
 const STEP_ORDER = ["Transkribieren", "Regie planen", "Video rendern"];
+const stepsOf = (job) => (job.kind === "shorts" ? ["Shorts bauen"] : STEP_ORDER);
 
 async function renderProject(pid) {
   const p = await api(`/api/projects/${pid}`);
@@ -150,6 +151,7 @@ async function renderProject(pid) {
       <button class="small ghost" id="rename">Umbenennen</button></div>
     <div id="jobbox"></div>
     <div id="versionbox"></div>
+    <div id="shortsbox"></div>
     <h2>Rohmaterial <span class="muted">(${p.clips.length} Clips · ${fmtDur(p.clips.reduce((a, c) => a + c.duration, 0))})</span></h2>
     <p class="muted">Reihenfolge nach Aufnahmezeit – egal in welcher Reihenfolge du hochlädst. Doppelte Clips werden erkannt.</p>
     <div class="drop" id="drop">📥 Clips hier ablegen oder <u>auswählen</u><input type="file" id="file" accept="video/*,.mp4,.mov" multiple hidden></div>
@@ -177,6 +179,7 @@ async function renderProject(pid) {
   // Versionen
   const vbox = $("#versionbox", frag);
   if (latest) vbox.append(versionCard(pid, latest, !job, true));
+  if (p.clips.length) $("#shortsbox", frag).append(shortsSection(pid, p.shorts || [], !job));
   const older = $("#older", frag);
   p.versions.slice(1).forEach((v) => older.append(versionCard(pid, v, false, false)));
   if (p.versions.length < 2) older.append(h(`<p class="muted">Noch keine.</p>`));
@@ -216,6 +219,48 @@ async function renderProject(pid) {
     route();
   }));
   setupDrop($("#drop"), $("#file"), (files) => uploadFiles(files, { target: "clip", project_id: pid }, $("#uploads")).then(route));
+}
+
+// Shorts: kurze 9:16-Clips aus den Highlights
+function shortsSection(pid, batches, canStart) {
+  const frag = h(`<h2>📱 Shorts</h2>
+    <p class="muted">Ganz kurze Clips nur aus den Highlights, mit Hook, Untertiteln und deinem YouTube-Namen.</p>
+    <div class="batches"></div>
+    ${canStart ? `<label>${batches.length ? "Was soll bei den nächsten anders sein?" : "Wünsche (optional)"}</label>
+      <textarea class="sw" placeholder="z. B. einen über die Schlange, einen übers Bankdrücken, noch kürzer"></textarea>
+      <div class="row"><select class="sc" style="max-width:130px">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === 3 ? "selected" : ""}>${n} ${n === 1 ? "Short" : "Shorts"}</option>`).join("")}</select>
+      <button class="primary sgo">⚡ Shorts machen</button></div>` : ""}`);
+  const box = $(".batches", frag);
+  batches.forEach((b, i) => {
+    const card = h(`<div class="card ${i ? "" : "hl"}"><div class="row spread"><h3>Runde ${b.batch}</h3><span class="muted">${fmtTime(b.created)}</span></div>
+      ${b.antwort ? `<div class="card say"><b>Regisseur:</b> ${esc(b.antwort)}</div>` : ""}
+      ${b.wishes ? `<p class="muted">Dein Wunsch: „${esc(b.wishes)}“</p>` : ""}<div class="shorts"></div></div>`).firstElementChild;
+    for (const s of b.items) {
+      const url = `/media/projects/${pid}/${s.video}`;
+      const el = h(`<div class="short"><video controls playsinline preload="metadata" src="${url}"></video>
+        <b>${esc(s.title)}</b><span class="muted">${fmtDur(s.duration)}</span>
+        <div class="row"><a class="btn small" href="${url}" download>⬇︎</a>${s.post ? `<button class="small cp">Text kopieren</button>` : ""}</div></div>`).firstElementChild;
+      const cp = $(".cp", el);
+      if (cp) cp.onclick = async () => {
+        // Zwischenablage gibt es nur über https/localhost; sonst Text zum Markieren zeigen
+        try { await navigator.clipboard.writeText(s.post); toast("Post-Text kopiert"); }
+        catch (e) { cp.replaceWith(h(`<textarea readonly>${esc(s.post)}</textarea>`)); }
+      };
+      $(".shorts", card).append(el);
+    }
+    box.append(card);
+  });
+  const go = $(".sgo", frag);
+  if (go) {
+    const wishes = $(".sw", frag), count = $(".sc", frag);
+    go.onclick = async () => {
+      try {
+        await api(`/api/projects/${pid}/shorts`, { method: "POST", body: { count: +count.value, wishes: wishes.value } });
+        route();
+      } catch (e) { toast(e.message, true); }
+    };
+  }
+  return frag;
 }
 
 function versionCard(pid, v, canFeedback, isLatest) {
@@ -269,7 +314,7 @@ function watchJob(job, pid) {
   const box = $("#jobbox");
   box.replaceChildren(h(`<div class="card hl"><div class="row spread"><h3>🎬 Agent arbeitet …</h3>
       <button class="small danger" id="cancel">Abbrechen</button></div>
-    <div class="steps">${STEP_ORDER.map((s) => `<span data-s="${s}">${s}</span>`).join("")}</div>
+    <div class="steps">${stepsOf(job).map((s) => `<span data-s="${s}">${s}</span>`).join("")}</div>
     <p class="muted" id="lastline">Warte auf freien Platz …</p>
     <details><summary class="muted">Protokoll</summary><pre class="log" id="log"></pre></details></div>`));
   $("#cancel").onclick = async () => {
@@ -291,12 +336,12 @@ function watchJob(job, pid) {
         const lines = r.text.trim().split("\n").filter((l) => l.trim() && !l.startsWith("==="));
         if (lines.length) $("#lastline").textContent = lines[lines.length - 1].replace(/^\d\d:\d\d:\d\d \w+\s+[\w.]+: /, "");
       }
-      const idx = STEP_ORDER.indexOf(r.job.step);
+      const idx = stepsOf(job).indexOf(r.job.step);
       document.querySelectorAll(".steps span").forEach((s, i) => {
         s.className = i < idx ? "done" : i === idx ? "now" : "";
       });
       if (["done", "failed", "cancelled"].includes(r.job.status)) {
-        toast(r.job.status === "done" ? "Neue Version ist fertig 🎉" : r.job.status === "failed" ? "Auftrag fehlgeschlagen" : "Abgebrochen", r.job.status !== "done");
+        toast(r.job.status === "done" ? (job.kind === "shorts" ? "Shorts sind fertig 🎉" : "Neue Version ist fertig 🎉") : r.job.status === "failed" ? "Auftrag fehlgeschlagen" : "Abgebrochen", r.job.status !== "done");
         refreshBadges();
         return route();
       }

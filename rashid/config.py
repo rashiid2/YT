@@ -147,6 +147,22 @@ class Graphics(BaseModel):
     max_per_minute: float = 8.0
 
 
+class Shorts(BaseModel):
+    """Ganz kurze 9:16-Highlight-Clips, die auf das YouTube-Video neugierig machen (rashid/shorts.py)."""
+    count: int = 3
+    min_seconds: float = 8
+    max_seconds: float = 20
+    layout: Literal["blur", "full"] = "blur"   # blur = Querformat mittig, unscharfer Hintergrund
+    handle: str = ""                    # Kanalhinweis oben, z. B. "YT: rashiidKT" (leer = keiner)
+    font: str = "Montserrat Black"      # liegt in rashid/assets/fonts
+    highlight_color: str = "&H00E9E26F" # aktuelles Wort (türkis wie in Rashids TikToks)
+    caption_size: float = 0.040
+    caption_margin_v: float = 0.21      # über der TikTok-Leiste, unter dem Videofenster
+    max_shot: float = 2.6               # längere Einstellungen bekommen einen Zoom-Schnitt
+    zoom_levels: list[float] = Field(default_factory=lambda: [1.0, 1.4])
+    push: float = 0.04
+
+
 class BrainCfg(BaseModel):
     file: Path = Path("library/brain/regeln.yaml")   # Rashids gelernte Regeln (siehe rashid/brain.py)
 
@@ -192,6 +208,7 @@ class Config(BaseModel):
     images: Images = Images()
     maps: Maps = Maps()
     render: Render = Render()
+    shorts: Shorts = Shorts()
     brain: BrainCfg = BrainCfg()
     web: Web = Web()
 
