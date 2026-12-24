@@ -19,3 +19,9 @@ def test_ass_highlights_each_word_once():
     assert len(events) == 2
     assert "\\1c&H4A3BFF&" in events[0] and "HALLO" in events[0]
     assert "PlayResY: 1920" in ass
+
+
+def test_caption_group_does_not_cross_cut():
+    words = [Word(text="Ich", start=0.0, end=0.3), Word(text="Er", start=0.4, end=0.6), Word(text="hat", start=0.6, end=0.8)]
+    assert len(group_words(words, Captions(), "short")) == 1
+    assert [len(g) for g in group_words(words, Captions(), "short", breaks=[0.35])] == [1, 2]

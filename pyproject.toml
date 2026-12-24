@@ -34,3 +34,4 @@ include = ["rashid*"]
 
 [tool.setuptools.package-data]
 "rashid.web" = ["static/*"]
+"rashid" = ["assets/fonts/*"]

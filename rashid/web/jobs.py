@@ -7,6 +7,7 @@ Auftragsarten:
 - ``erste_version``: Transkript → Regie planen (Sprachmodell + Gedächtnis) → rendern
 - ``feedback``:      Transkript → Regie nach Feedback überarbeiten → rendern → Regelvorschläge ins Gedächtnis
 - ``neu_rendern``:   von Hand bearbeitete Regie rendern
+- ``shorts``:        Highlights aussuchen → mehrere kurze 9:16-Clips rendern
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ STEP_LABELS = {
     "transkript": "Transkribieren",
     "regie": "Regie planen",
     "render": "Video rendern",
+    "shorts": "Shorts bauen",
 }
 
 
@@ -122,7 +124,7 @@ class Worker:
             with logf.open("a", encoding="utf-8") as fh:
                 fh.write(f"=== Auftrag {job['kind']} gestartet {now()} ===\n")
             handler = {"erste_version": self._first, "feedback": self._feedback,
-                       "neu_rendern": self._rerender}.get(job["kind"])
+                       "neu_rendern": self._rerender, "shorts": self._shorts}.get(job["kind"])
             if handler is None:
                 raise JobError(f"Unbekannte Auftragsart {job['kind']}")
             handler(job, logf)
@@ -269,3 +271,26 @@ class Worker:
         regie.write_text(json.dumps(job["params"]["regie"], ensure_ascii=False, indent=1), encoding="utf-8")
         self._transcript(job, logf, n)
         self._render(job, logf, n, regie)
+
+    def _shorts(self, job: dict, logf: Path) -> None:
+        pid = job["project_id"]
+        pdir = self.store.project_dir(pid)
+        out = pdir / "output"
+        batch = self.store.next_shorts_batch(pid)
+        name = f"shorts{batch}"
+        wishes = str(job["params"].get("wishes", "")).strip()
+        args = ["shorts", *self._clips(pid), "--name", name, "--count", str(job["params"].get("count", 3))]
+        if wishes:
+            wfile = out / f"{name}.wuensche.txt"
+            wfile.write_text(wishes, encoding="utf-8")
+            args += ["--wishes-file", str(wfile)]
+            previous = out / f"shorts{batch - 1}.plan.json"
+            if previous.exists():
+                args += ["--previous", str(previous)]
+        self._exec(job, logf, "shorts", args)
+        manifest = out / f"{name}.shorts.json"
+        if not manifest.exists():
+            raise JobError("Es wurden keine Shorts erstellt")
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        items = [{**s, "video": str((out / s["file"]).relative_to(pdir))} for s in data["shorts"]]
+        self.store.add_shorts(pid, batch, items, data.get("antwort", ""), wishes)

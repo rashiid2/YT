@@ -20,7 +20,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..brain import AREAS, Brain
 from ..config import REPO_ROOT, Config
@@ -53,6 +53,11 @@ class ProjectPatch(BaseModel):
 
 class FeedbackIn(BaseModel):
     text: str
+
+
+class ShortsIn(BaseModel):
+    count: int = Field(default=3, ge=1, le=8)
+    wishes: str = ""
 
 
 class RegieIn(BaseModel):
@@ -159,6 +164,7 @@ def create_app(cfg: Config, config_file: Path | None = None, start_worker: bool 
         p = _project_or_404(pid)
         p["clips"] = store.clips(pid)
         p["versions"] = store.versions(pid)
+        p["shorts"] = store.shorts(pid)
         p["jobs"] = store.jobs(pid, limit=10)
         p["active_job"] = store.active_job(pid)
         return p
@@ -201,6 +207,11 @@ def create_app(cfg: Config, config_file: Path | None = None, start_worker: bool 
     def start(pid: str):
         _project_or_404(pid)
         return _enqueue(pid, "erste_version", {})
+
+    @app.post("/api/projects/{pid}/shorts")
+    def make_shorts(pid: str, body: ShortsIn):
+        _project_or_404(pid)
+        return _enqueue(pid, "shorts", {"count": body.count, "wishes": body.wishes.strip()})
 
     @app.post("/api/projects/{pid}/versions/{n}/feedback")
     def feedback(pid: str, n: int, body: FeedbackIn):

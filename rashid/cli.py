@@ -1,4 +1,4 @@
-"""Kommandozeile: `rashid edit`, `rashid render`, `rashid regie`, `rashid web`, `rashid music`."""
+"""Kommandozeile: `rashid edit`, `rashid render`, `rashid regie`, `rashid shorts`, `rashid web`, `rashid music`."""
 
 from __future__ import annotations
 
@@ -62,6 +62,30 @@ def _cmd_regie(args: argparse.Namespace) -> None:
         log.info("Regisseur: %s", result.antwort)
 
 
+def _cmd_shorts(args: argparse.Namespace) -> None:
+    import json
+
+    from . import regie, shorts
+    from .config import REPO_ROOT
+
+    cfg = load_config(args.config)
+    root = lambda p: p if p.is_absolute() else REPO_ROOT / p  # noqa: E731
+    work, out_dir = root(cfg.paths.work_dir), root(cfg.paths.output_dir)
+    mat = shorts.analyze(args.inputs, cfg, work)
+    if args.plan:
+        plan = json.loads(args.plan.read_text(encoding="utf-8"))
+    else:
+        wishes = args.wishes_file.read_text(encoding="utf-8") if args.wishes_file else (args.wishes or "")
+        previous = json.loads(args.previous.read_text(encoding="utf-8")) if args.previous else None
+        plan = shorts.plan(mat.transcript, cfg, regie.brain_for(cfg), args.count or cfg.shorts.count, wishes,
+                           previous)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"{args.name}.plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1),
+                                                        encoding="utf-8")
+    for out in shorts.make_shorts(mat, plan, cfg, work, out_dir, args.name):
+        print(out)
+
+
 def _cmd_web(args: argparse.Namespace) -> None:
     from .web.server import serve
 
@@ -120,6 +144,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Transkript, auf das sich die bisherige Regie bezieht (wenn neue Clips dazukamen)")
     g.add_argument("--history", type=Path, help="JSON-Liste mit früherem Feedback in diesem Projekt")
     g.set_defaults(func=_cmd_regie)
+
+    s = sub.add_parser("shorts", help="ganz kurze 9:16-Clips aus den Highlights machen (TikTok/Reels/Shorts)")
+    s.add_argument("inputs", nargs="+", type=Path, help="Rohclips oder Ordner, wie bei `rashid edit`")
+    s.add_argument("--name", default="shorts", help="Name der Ausgabedateien")
+    s.add_argument("--count", type=int, help="Anzahl (Standard aus config: 3)")
+    s.add_argument("--wishes", help="Wünsche, z. B. \"einer über die Schlange\"")
+    s.add_argument("--wishes-file", type=Path, help="Wünsche aus Datei")
+    s.add_argument("--previous", type=Path, help="bisheriger Shorts-Plan (zum Überarbeiten mit --wishes)")
+    s.add_argument("--plan", type=Path, help="fertiger Shorts-Plan (JSON) statt Sprachmodell")
+    s.set_defaults(func=_cmd_shorts)
 
     w = sub.add_parser("web", help="Web-App starten (im Browser/Handy bedienbar)")
     w.add_argument("--host", help="Adresse (Standard aus config: 0.0.0.0)")

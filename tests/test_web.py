@@ -148,3 +148,36 @@ def test_feedback_job_registers_version_and_rule_proposals(tmp_path, monkeypatch
     proposals = brain.rules("vorschlag")
     assert [r.text for r in proposals] == ["Begrüßungen immer rausschneiden"]
     assert "Feedback zu „Test“ v1" in proposals[0].quelle
+
+
+def test_shorts_job_lists_clips_and_reuses_previous_plan(tmp_path, monkeypatch):
+    from rashid.web.jobs import Worker
+
+    app = create_app(_cfg(tmp_path), start_worker=False)
+    client = TestClient(app)
+    store = app.state.store
+    pid = store.create_project("Test")["id"]
+    assert client.post(f"/api/projects/{pid}/shorts", json={}).status_code == 400  # erst Clips hochladen
+    store.add_clip(pid, filename="c.mp4", original_name="c.mp4", size=1, fingerprint="x", recorded_at="2026",
+                   time_source="upload")
+    out = store.project_dir(pid) / "output"
+    calls = []
+
+    def fake_exec(self, job, logf, step, args):
+        calls.append(args)
+        name = args[args.index("--name") + 1]
+        (out / f"{name}.plan.json").write_text("{}", encoding="utf-8")
+        (out / f"{name}_1_a.mp4").write_bytes(b"x")
+        (out / f"{name}.shorts.json").write_text(json.dumps({"antwort": "Zwei Lacher.", "shorts": [
+            {"file": f"{name}_1_a.mp4", "title": "95 KILO", "post": "Text #gym", "duration": 15.0}]}), encoding="utf-8")
+
+    monkeypatch.setattr(Worker, "_exec", fake_exec)
+    for wishes in ("", "noch kürzer"):
+        res = client.post(f"/api/projects/{pid}/shorts", json={"count": 2, "wishes": wishes})
+        assert res.status_code == 200, res.text
+        app.state.worker._run(store.job(res.json()["id"]))
+        assert store.job(res.json()["id"])["status"] == "done", store.job(res.json()["id"])["error"]
+    assert "--previous" not in calls[0] and calls[1][calls[1].index("--previous") + 1].endswith("shorts1.plan.json")
+    batches = client.get(f"/api/projects/{pid}").json()["shorts"]
+    assert [b["batch"] for b in batches] == [2, 1] and batches[0]["wishes"] == "noch kürzer"
+    assert client.get(f"/media/projects/{pid}/{batches[0]['items'][0]['video']}").status_code == 200

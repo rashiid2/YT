@@ -64,6 +64,15 @@ CREATE TABLE IF NOT EXISTS jobs (
   started TEXT,
   finished TEXT
 );
+CREATE TABLE IF NOT EXISTS shorts (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  batch INTEGER NOT NULL,
+  antwort TEXT NOT NULL DEFAULT '',
+  wishes TEXT NOT NULL DEFAULT '',
+  items TEXT NOT NULL DEFAULT '[]',
+  created TEXT NOT NULL,
+  PRIMARY KEY (project_id, batch)
+);
 CREATE INDEX IF NOT EXISTS idx_clips_project ON clips(project_id);
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 """
@@ -228,6 +237,24 @@ class Store:
             rows = c.execute("SELECT number, feedback FROM versions WHERE project_id=? AND feedback!='' "
                              "ORDER BY number", (pid,)).fetchall()
         return [f"v{r['number']}: {r['feedback']}" for r in rows]
+
+    # -- Shorts ---------------------------------------------------------------
+    def next_shorts_batch(self, pid: str) -> int:
+        with self.conn() as c:
+            row = c.execute("SELECT MAX(batch) AS n FROM shorts WHERE project_id=?", (pid,)).fetchone()
+        return (row["n"] or 0) + 1
+
+    def add_shorts(self, pid: str, batch: int, items: list[dict], antwort: str = "", wishes: str = "") -> None:
+        with self.conn() as c:
+            c.execute("INSERT OR REPLACE INTO shorts (project_id, batch, antwort, wishes, items, created) "
+                      "VALUES (?,?,?,?,?,?)", (pid, batch, antwort, wishes, json.dumps(items, ensure_ascii=False), now()))
+        self.touch(pid)
+
+    def shorts(self, pid: str) -> list[dict]:
+        """Alle Shorts-Runden, neueste zuerst."""
+        with self.conn() as c:
+            rows = c.execute("SELECT * FROM shorts WHERE project_id=? ORDER BY batch DESC", (pid,)).fetchall()
+        return [{**dict(r), "items": json.loads(r["items"])} for r in rows]
 
     # -- Aufträge ---------------------------------------------------------------
     def add_job(self, pid: str | None, kind: str, params: dict, version: int | None = None) -> dict:
