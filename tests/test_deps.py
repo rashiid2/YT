@@ -110,3 +110,35 @@ def test_split_parts_respects_limit():
     assert all(estimate_tokens(p.text) < 1500 * 1.2 for p in parts)
     assert parts[1].text.startswith("== Clip 1") and parts[1].clips == ["1"]
     assert [p.first for p in parts] == sorted(p.first for p in parts)
+
+
+def test_job_error_shows_real_ffmpeg_reason(tmp_path):
+    from rashid.web.jobs import _last_error
+
+    log = tmp_path / "j.log"
+    log.write_text("13:20:01 INFO    rashid.render: Rendere v1_long.mp4 …\n"
+                   "13:20:01 ERROR   rashid.cli: ffmpeg fehlgeschlagen (Code 8):\nNo such filter: 'ass'\n"
+                   "Error opening output files: Filter not found\n", encoding="utf-8")
+    assert "No such filter: 'ass'" in _last_error(log)
+
+
+def test_preflight_fails_fast_without_subtitle_filter(tmp_path, monkeypatch):
+    from rashid import ffmpeg
+    from rashid.brain import Brain
+    from rashid.config import Config
+    from rashid.web.jobs import Worker
+    from rashid.web.store import Store
+
+    monkeypatch.setattr(ffmpeg, "has_filter", lambda name: False)
+    store = Store(tmp_path / "data")
+    pid = store.create_project("X")["id"]
+    store.add_clip(pid, filename="c.mp4", original_name="c.mp4", size=1, fingerprint="f", recorded_at="2026",
+                   time_source="upload")
+    worker = Worker(store, Config(), Brain(tmp_path / "b.yaml"))
+    called = []
+    monkeypatch.setattr(Worker, "_exec", lambda *a, **k: called.append(a))
+    job = store.add_job(pid, "erste_version", {}, version=1)
+    worker._run(job)
+    j = store.job(job["id"])
+    assert j["status"] == "failed" and "brew install ffmpeg-full" in j["error"]
+    assert not called  # keine 40 Minuten Vorarbeit für nichts

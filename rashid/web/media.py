@@ -34,7 +34,9 @@ def fingerprint(path: Path) -> str:
 def _creation_time(path: Path) -> str | None:
     """Aufnahmezeit aus den Metadaten (iPhone: com.apple.quicktime.creationdate)."""
     try:
-        proc = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", str(path)],
+        from ..ffmpeg import _require
+
+        proc = subprocess.run([_require("ffprobe"), "-v", "error", "-print_format", "json", "-show_format", str(path)],
                               capture_output=True, text=True, timeout=30)
         tags = json.loads(proc.stdout or "{}").get("format", {}).get("tags", {})
     except (OSError, ValueError, subprocess.TimeoutExpired):

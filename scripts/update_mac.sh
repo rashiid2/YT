@@ -8,6 +8,19 @@ cd "$(dirname "$0")/.."
 echo "==> Neuesten Code holen"
 git pull --ff-only
 
+echo "==> FFmpeg mit Untertitel-Filter sicherstellen"
+# Homebrews normales ffmpeg hat kein libass mehr → ffmpeg-full (Rashid findet es auch unverlinkt)
+if ! brew list ffmpeg-full >/dev/null 2>&1; then
+  brew install ffmpeg-full
+fi
+FF="$(brew --prefix ffmpeg-full)/bin/ffmpeg"
+if "$FF" -hide_banner -filters 2>/dev/null | grep -qw ass; then
+  echo "   Untertitel (libass): ok"
+else
+  echo "   FEHLER: auch ffmpeg-full hat keinen Untertitel-Filter" >&2
+  exit 1
+fi
+
 # shellcheck disable=SC1091
 source .venv/bin/activate
 

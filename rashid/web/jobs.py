@@ -53,10 +53,29 @@ def _last_error(logf: Path) -> str:
             lines = fh.read().decode("utf-8", errors="replace").splitlines()
     except OSError:
         return "Details im Protokoll"
-    for line in reversed(lines):
+    for i in range(len(lines) - 1, -1, -1):
+        line = lines[i]
         if " ERROR " in line or line.startswith(("Traceback", "FEHLER")):
-            return line.split(": ", 1)[-1].strip()[:500]
+            msg = line.split(": ", 1)[-1].strip()
+            # ffmpeg-Fehler: der eigentliche Grund steht in den Zeilen danach ("No such filter: 'ass'")
+            follow = [ln.strip() for ln in lines[i + 1:i + 6] if ln.strip() and not ln.startswith(("---", "==="))]
+            if follow and (msg.endswith(":") or len(msg) < 40):
+                msg = f"{msg} {' / '.join(follow[:3])}"
+            return msg[:500]
     return "Details im Protokoll"
+
+
+def _child_env() -> dict:
+    """Umgebung für Schritte: venv-Programme (mflux-generate …) und Homebrew immer im PATH.
+
+    Per launchd gestartet ist der PATH minimal – dann fand Rashid z. B. mflux nicht und die
+    Bildkarten fielen weg.
+    """
+    venv_bin = str(Path(sys.executable).parent)
+    extra = [venv_bin, "/opt/homebrew/bin", "/usr/local/bin"]
+    path = os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep)
+    return {**os.environ, "PYTHONUNBUFFERED": "1",
+            "PATH": os.pathsep.join(dict.fromkeys(extra + path))}
 
 
 class Worker:
@@ -123,6 +142,7 @@ class Worker:
         try:
             with logf.open("a", encoding="utf-8") as fh:
                 fh.write(f"=== Auftrag {job['kind']} gestartet {now()} ===\n")
+            self._preflight(job)
             handler = {"erste_version": self._first, "feedback": self._feedback,
                        "neu_rendern": self._rerender, "shorts": self._shorts}.get(job["kind"])
             if handler is None:
@@ -140,6 +160,20 @@ class Worker:
             self._procs.pop(jid, None)
             self._cancelled.discard(jid)
 
+    def _preflight(self, job: dict) -> None:
+        """Bekannte Stolpersteine VOR der langen Vorarbeit prüfen (sonst Abbruch erst nach ~40 Minuten)."""
+        from ..faces import opencv_status
+        from ..ffmpeg import FFmpegError, check_subtitles
+
+        if job["kind"] == "neu_rendern" or self.cfg.captions.enabled:
+            try:
+                check_subtitles()
+            except FFmpegError as exc:
+                raise JobError(str(exc)) from exc
+        ok, detail = opencv_status()
+        if not ok:
+            log.warning("Gesichtserkennung nicht verfügbar (%s) – Zooms ohne Gesichtsverfolgung", detail)
+
     def _exec(self, job: dict, logf: Path, step: str, args: list[str]) -> None:
         if job["id"] in self._cancelled:
             raise Cancelled()
@@ -149,7 +183,7 @@ class Worker:
             fh.write(f"\n--- {STEP_LABELS.get(step, step)} ---\n")
             fh.flush()
             proc = subprocess.Popen(cmd, cwd=REPO_ROOT, stdout=fh, stderr=subprocess.STDOUT,
-                                    start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+                                    start_new_session=True, env=_child_env())
             self._procs[job["id"]] = proc
             code = proc.wait()
         if job["id"] in self._cancelled:

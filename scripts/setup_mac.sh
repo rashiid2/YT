@@ -15,7 +15,8 @@ if ! command -v brew >/dev/null 2>&1; then
 fi
 
 echo "==> FFmpeg, Python, Node.js und Ollama installieren (Homebrew)"
-brew install ffmpeg python@3.12 node ollama
+# ffmpeg-full statt ffmpeg: das normale Paket hat keinen Untertitel-Filter (libass) mehr.
+brew install ffmpeg-full python@3.12 node ollama
 
 echo "==> Virtuelle Umgebung .venv anlegen"
 "$(brew --prefix python@3.12)/bin/python3.12" -m venv .venv
@@ -30,8 +31,14 @@ python -c "from rashid.faces import opencv_status as s; ok, d = s(); print('   G
 }
 
 echo "==> Prüfen: VideoToolbox-Encoder und libass"
-ffmpeg -hide_banner -encoders | grep -q h264_videotoolbox && echo "   VideoToolbox: ok"
-ffmpeg -hide_banner -filters | grep -q " ass " && echo "   Untertitel (libass): ok"
+FF="$(brew --prefix ffmpeg-full)/bin/ffmpeg"
+"$FF" -hide_banner -encoders | grep -q h264_videotoolbox && echo "   VideoToolbox: ok"
+if "$FF" -hide_banner -filters | grep -qw ass; then
+  echo "   Untertitel (libass): ok"
+else
+  echo "   FEHLER: FFmpeg ohne Untertitel-Filter (libass). Bitte melden." >&2
+  exit 1
+fi
 
 echo "==> Grafik-Engine (Remotion) installieren"
 (cd graphics && npm install --no-audit --no-fund)

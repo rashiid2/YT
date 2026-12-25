@@ -45,6 +45,9 @@ def _resolve(cfg_path: Path) -> Path:
 def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     work = _resolve(cfg.paths.work_dir)
     out_dir = _resolve(cfg.paths.output_dir)
+    if opts.captions and cfg.captions.enabled and not opts.transcript_only:
+        from .ffmpeg import check_subtitles
+        check_subtitles()
     files = collect_inputs(inputs)
     infos = probe_all(files)
     name = opts.name or files[0].stem[:40]

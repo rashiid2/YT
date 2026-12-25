@@ -492,12 +492,18 @@ def system_status(cfg: Config, data_dir: Path, brain: Brain) -> dict:
     def add(name: str, ok: bool, detail: str, fix: str = "") -> None:
         checks.append({"name": name, "ok": ok, "detail": detail, "fix": fix if not ok else ""})
 
-    ff = shutil.which("ffmpeg")
-    enc = ""
+    from ..ffmpeg import FFMPEG_FIX, FFmpegError, _require, has_filter
+    try:
+        ff = _require("ffmpeg")
+    except FFmpegError:
+        ff = None
     if ff:
         encs = _cmd([ff, "-hide_banner", "-encoders"], timeout=5)
         enc = "Hardware (VideoToolbox)" if "h264_videotoolbox" in encs else "Software (x264)"
-    add("FFmpeg", bool(ff), f"gefunden, Encoder: {enc}" if ff else "fehlt", "brew install ffmpeg")
+        subs = has_filter("ass")
+        add("FFmpeg", subs, f"Encoder: {enc}, Untertitel: {'ja' if subs else 'NEIN (libass fehlt)'}", FFMPEG_FIX)
+    else:
+        add("FFmpeg", False, "fehlt", FFMPEG_FIX)
 
     whisper = ("mlx-whisper" if importlib.util.find_spec("mlx_whisper")
                else "faster-whisper" if importlib.util.find_spec("faster_whisper") else "")
@@ -520,6 +526,17 @@ def system_status(cfg: Config, data_dir: Path, brain: Brain) -> dict:
             ok = False
         add("Regisseur (lokales Modell)", ok, f"{cfg.llm.model} über {cfg.llm.base_url}" if ok else "nicht erreichbar",
             f"ollama serve && ollama pull {cfg.llm.model} – oder in config/local.yaml llm.backend: claude-cli")
+
+    lib = library.listing(cfg)
+    add("Musikbibliothek", bool(lib["music"]), f"{len(lib['music'])} Tracks",
+        "In der App unter Bibliothek → Musik deine Tracks hochladen und Stimmungen setzen (default = Standard)")
+
+    if cfg.images.enabled:
+        from ..imagegen import _backend
+        backend = _backend(cfg.images)
+        img_ok = backend == "mflux" or bool(importlib.util.find_spec("diffusers"))
+        add("Bildgenerierung", img_ok, backend if img_ok else "nicht installiert",
+            "pip install -e '.[images-mac]'   (oder ./scripts/update_mac.sh)")
 
     node_ok = bool(shutil.which("node")) and (_resolve(cfg.graphics.node_dir) / "node_modules").is_dir()
     add("Grafiken (Remotion)", node_ok, "bereit" if node_ok else "Node oder node_modules fehlt",
