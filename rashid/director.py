@@ -7,7 +7,7 @@ Anzahl, Textlänge) – das Modell darf nie das Video kaputt machen.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .config import Config
 from .edl import GraphicCue, Segment, Word
@@ -244,6 +244,7 @@ class Direction:
     graphics: list[GraphicCue]
     captions: list[Word]
     broll: list[dict]  # {"start", "duration", "query"} – Datei wird in der Pipeline gesucht
+    raw: dict = field(default_factory=dict)  # Regie-Anweisung, aus der das entstanden ist
 
 
 def broll_requests(raw: dict, sentences: list[Sentence], total: float, default: float) -> list[dict]:
@@ -295,6 +296,19 @@ def transcript_for_llm(captions: list[Word], sentences: list[Sentence] | None = 
     return "\n".join(f"[{s.idx}] ({s.start:.1f}s) {s.text}" for s in sents)
 
 
+def learned_rules(cfg: Config) -> str:
+    """Aktive Regeln aus Rashids Gedächtnis für den Prompt (leer, wenn keine Datei)."""
+    from .brain import Brain, prompt_block
+    from .config import REPO_ROOT
+
+    path = cfg.brain.file if cfg.brain.file.is_absolute() else REPO_ROOT / cfg.brain.file
+    try:
+        return prompt_block(Brain(path).rules("aktiv"))
+    except Exception as exc:  # noqa: BLE001 – kaputte Regel-Datei darf den Schnitt nicht stoppen
+        log.warning("Gedächtnis nicht lesbar (%s) – Regie ohne gelernte Regeln", exc)
+        return ""
+
+
 def direct(captions: list[Word], segments: list[Segment], total: float, cfg: Config,
            raw: dict | None = None, sentences: list[Sentence] | None = None) -> Direction:
     """Grafiken und Untertitel-Auswahl für das ganze Video.
@@ -314,7 +328,7 @@ def direct(captions: list[Word], segments: list[Segment], total: float, cfg: Con
         model = cfg.llm.claude_model if cfg.llm.backend == "claude-cli" else cfg.llm.model
         log.info("Regie: frage %s nach Grafiken/Untertiteln für %d Sätze …", model, len(sentences))
         try:
-            raw = chat_json(SYSTEM, f"Videolänge: {total:.0f} Sekunden.\n\nTranskript:\n{transcript}", cfg.llm)
+            raw = chat_json(SYSTEM + learned_rules(cfg), f"Videolänge: {total:.0f} Sekunden.\n\nTranskript:\n{transcript}", cfg.llm)
             log.debug("LLM-Vorschlag: %s", raw)
         except LLMError as exc:
             log.warning("Regie ohne Sprachmodell: %s", exc)
@@ -331,11 +345,12 @@ def apply_direction(raw: dict, captions: list[Word], sentences: list[Sentence], 
     for c in cues:
         log.info("Grafik %-11s ab %5.1f s (%.1f s): %s", c.kind, c.start, c.duration,
                  {k: v for k, v in c.props.items() if k != "side"})
+    raw_copy = raw if isinstance(raw, dict) else {}
     if cfg.captions.mode == "all":
-        return Direction(cues, captions, broll)
+        return Direction(cues, captions, broll, raw_copy)
     ids = [int(i) for i in raw.get("captions", []) if str(i).isdigit()] if isinstance(raw, dict) else []
     if not ids:
         ids = heuristic_highlights(sentences, cfg.captions.highlight_every)
     selected = select_captions(captions, sentences, ids, cues)
     log.info("Untertitel an %d Stellen", len({i for i in ids}))
-    return Direction(cues, selected, broll)
+    return Direction(cues, selected, broll, raw_copy)

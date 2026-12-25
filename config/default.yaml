@@ -86,8 +86,12 @@ llm:
   base_url: http://localhost:11434/v1
   model: qwen3:8b
   temperature: 0.2
-  timeout: 600
+  timeout: 900            # Sekunden pro Anfrage
   no_think: true           # Qwen3-Denkmodus aus (schneller)
+  max_context: 32768       # Ollama: Kontextfenster wächst mit dem Transkript bis hierhin
+  num_predict: 4096        # Ollama: maximale Antwortlänge
+  chunk_tokens: 6000       # lokales Modell: lange Videos in Teilen dieser Größe planen (0 = nie)
+  keep_alive: 0            # Ollama: Modell nach der Regie sofort entladen (RAM fürs Rendern)
 
 graphics:
   enabled: true
@@ -141,3 +145,24 @@ render:
   x264_preset: medium
   audio_bitrate: "192k"
   loudness_lufs: -14
+
+shorts:                    # ganz kurze 9:16-Clips aus den Highlights (rashid shorts)
+  count: 3
+  min_seconds: 8
+  max_seconds: 20
+  layout: blur             # blur = Querformat mittig auf unscharfem Hintergrund | full = Vollbild-Ausschnitt
+  handle: "YT: rashiidKT"  # steht über dem Hook, damit die Leute auf YouTube finden
+  highlight_color: "&H00E9E26F"   # aktuelles Wort im Untertitel (türkis)
+  max_shot: 2.6            # längere Einstellungen bekommen einen Zoom-Schnitt
+  zoom_levels: [1.0, 1.4]  # wechselt bei jedem Schnitt
+  push: 0.04
+
+brain:
+  file: library/brain/regeln.yaml   # Rashids Regeln (in der App unter "Gedächtnis" bearbeitbar)
+
+web:
+  data_dir: data           # Projekte, Clips und Datenbank der Web-App
+  host: 0.0.0.0            # im WLAN/Tailscale erreichbar
+  port: 8765
+  pin: ""                  # besser per Umgebungsvariable RASHID_PIN setzen
+  max_parallel_jobs: 1

@@ -29,6 +29,9 @@ class Segment(BaseModel):
     push: float = 0.0           # langsames Reinfahren über den Abschnitt (z. B. 0.04 = +4 %)
     mute: bool = False          # Originalton stumm (Musik-Edit: nur der Song)
     group: str = ""             # z. B. "montage"
+    # Nur 9:16: "" = Vollbild-Ausschnitt | "blur" = Querformat mittig auf unscharfem Hintergrund
+    # | "shrink" = kleines Bild auf Schwarz (Gag-Moment)
+    layout: Literal["", "blur", "shrink"] = ""
 
     @property
     def duration(self) -> float:

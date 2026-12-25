@@ -24,6 +24,7 @@ from .log import get_logger
 log = get_logger("render")
 
 _SR = 48000
+FONTS_DIR = Path(__file__).resolve().parent / "assets" / "fonts"  # mitgelieferte Schriften (OFL)
 
 
 @dataclass
@@ -98,6 +99,29 @@ def _geometry(info: MediaInfo, fmt: str, w: int, h: int, seg: Segment | None = N
         return f"crop={crop_w}:{crop_h}:{x}:{y},scale={w}:{h}:flags=lanczos,setsar=1"
     return (f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,"
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
+
+
+def _window_filter(seg: Segment, w: int, h: int, i: int) -> str:
+    """9:16 mit dem ganzen Querformat-Bild in der Mitte (Look aus Rashids TikToks).
+
+    ``blur``: Hintergrund = dasselbe Bild groß und unscharf. Bei ``zoom`` > 1 wächst das Fenster
+    schnell auf die Zoomstufe (Punch-in aufs Gesicht), sonst fährt es mit ``push`` langsam rein.
+    ``shrink``: kleines Fenster auf Schwarz.
+    """
+    if seg.layout == "shrink":
+        return f"scale={int(w * 0.67) // 2 * 2}:-2:flags=lanczos,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    if seg.zoom > 1.0:
+        z = f"(1+{seg.zoom - 1:.4f}*(1-pow(1-min(1,t/0.3),3))+{seg.push:.4f}*t/{seg.duration:.3f})"
+    else:
+        z = f"(1+{seg.push:.4f}*t/{seg.duration:.3f})"
+    # Hintergrund in Viertelgröße weichzeichnen: sieht gleich aus, kostet einen Bruchteil
+    bw, bh = w // 8 * 2, h // 8 * 2
+    return (f"split[bg{i}][fg{i}];"
+            f"[bg{i}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},gblur=sigma=11,"
+            f"eq=brightness=-0.05,scale={w}:{h}:flags=bicubic,setsar=1[bb{i}];"
+            f"[fg{i}]scale=w='2*trunc({w}*{z}/2)':h='2*trunc({w}*ih/iw*{z}/2)':eval=frame:flags=bicubic,"
+            f"setsar=1[ff{i}];"
+            f"[bb{i}][ff{i}]overlay=x='max(W-w,min(0,W/2-{seg.focus_x:.4f}*w))':y='(H-h)/2':eval=frame,setsar=1")
 
 
 def _zoom_filter(run: "_Run", info: MediaInfo, w: int, h: int, fps: int) -> str | None:
@@ -198,8 +222,12 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         info = infos.setdefault(run_.source, probe(run_.source))
         args += [*hwaccel, "-ss", f"{run_.start:.4f}", "-t", f"{run_.end - run_.start + 0.5:.4f}",
                  "-i", str(run_.source)]
-        geometry = _zoom_filter(run_, info, w, h, fps) or _geometry(
-            info, edl.format, w, h, run_.segments[0] if edl.format == "short" else None)
+        first = run_.segments[0]
+        if edl.format == "short" and first.layout and info.display_size[0] > info.display_size[1]:
+            geometry = _window_filter(first, w, h, i)
+        else:
+            geometry = _zoom_filter(run_, info, w, h, fps) or _geometry(
+                info, edl.format, w, h, first if edl.format == "short" else None)
         chains.append(
             f"[{i}:v:{info.video_index}]fps={fps},select='{_select_expr(run_, 0.5 / fps)}',setpts=N/{fps}/TB,"
             f"{geometry},format=yuv420p[v{i}]"
@@ -241,7 +269,8 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         video_out = f"[vo{k}]"
         next_input += 1
     if ass_file is not None:
-        chains.append(f"{video_out}ass=filename='{_escape_filter_path(ass_file)}'[vsub]")
+        chains.append(f"{video_out}ass=filename='{_escape_filter_path(ass_file)}'"
+                      f":fontsdir='{_escape_filter_path(FONTS_DIR)}'[vsub]")
         video_out = "[vsub]"
 
     duration = edl.duration

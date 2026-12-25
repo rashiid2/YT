@@ -8,7 +8,7 @@ from pathlib import Path
 from .captions import write_ass
 from .config import Config
 from .edl import EDL, Segment, Transition, Word
-from .director import direct, split_sentences, transcript_for_llm
+from .director import direct, split_sentences
 from .faces import FaceSample, track_faces
 from .graphics import render_all
 from .sfx import plan_sfx
@@ -34,6 +34,7 @@ class EditOptions:
     use_transcript: bool = True
     graphics: bool = True
     direction_file: Path | None = None
+    transcript_only: bool = False   # nur transkribieren (für die Regie), nicht rendern
 
 
 def _resolve(cfg_path: Path) -> Path:
@@ -44,6 +45,9 @@ def _resolve(cfg_path: Path) -> Path:
 def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     work = _resolve(cfg.paths.work_dir)
     out_dir = _resolve(cfg.paths.output_dir)
+    if opts.captions and cfg.captions.enabled and not opts.transcript_only:
+        from .ffmpeg import check_subtitles
+        check_subtitles()
     files = collect_inputs(inputs)
     infos = probe_all(files)
     name = opts.name or files[0].stem[:40]
@@ -90,7 +94,11 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
     sentences = split_sentences(captions, breaks=[t.at for t in _clip_transitions(segments)])
     out_dir.mkdir(parents=True, exist_ok=True)
     # Transkript (vollständig, mit stabilen Satznummern) für Regie und Kürzungsliste
-    (out_dir / f"{name}.transcript.txt").write_text(transcript_for_llm(captions, sentences), encoding="utf-8")
+    (out_dir / f"{name}.transcript.txt").write_text(_transcript_with_clips(sentences, segments, infos),
+                                                     encoding="utf-8")
+    if opts.transcript_only:
+        log.info("Transkript fertig: %s", out_dir / f"{name}.transcript.txt")
+        return [out_dir / f"{name}.transcript.txt"]
 
     hook: list[Segment] = []
     if isinstance(raw, dict) and raw.get("hook"):
@@ -122,6 +130,11 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
         cfg.graphics.enabled = False
     direction = direct(captions, segments, total_out, cfg, raw, sentences)
     graphics, captions = direction.graphics, direction.captions
+    if direction.raw:
+        import json
+        # Die tatsächlich verwendete Regie sichern – Grundlage für Feedback-Runden in der App
+        (out_dir / f"{name}.regie.json").write_text(json.dumps(direction.raw, ensure_ascii=False, indent=1),
+                                                    encoding="utf-8")
     graphics = _attach_images(graphics, cfg, work)
     broll = _resolve_broll(direction.broll, cfg)
     clip_changes = [t.at for t in _clip_transitions(segments)]
@@ -162,6 +175,32 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
         outputs.append(render_edl(edl, cfg, out_dir / f"{name}_{fmt}.mp4", work, captions=opts.captions))
         log.info("EDL gespeichert (zum Nachbearbeiten + `rashid render`): %s", edl_path)
     return outputs
+
+
+def clip_label(path: Path) -> str:
+    """Kurzer Clip-Anker für die Regie: Uhrzeit aus DJI-Namen (``104834``), sonst der Dateiname."""
+    import re
+
+    m = re.match(r"dji_mimo_\d{8}_(\d{6})_", path.name, re.IGNORECASE)
+    return m.group(1) if m else path.stem
+
+
+def _transcript_with_clips(sentences, segments: list[Segment], infos) -> str:
+    """Nummerierte Sätze mit Clip-Überschriften (Regie braucht die Clip-Anker für Musik/Extras)."""
+    durations = {i.path: i.duration for i in infos}
+    starts, pos = [], 0.0
+    for seg in segments:
+        if not starts or starts[-1][1] != seg.source:
+            starts.append((pos, seg.source))
+        pos += seg.duration
+    lines, k = [], 0
+    for s in sentences:
+        while k < len(starts) and starts[k][0] <= s.start + 0.05:
+            src = starts[k][1]
+            lines.append(f"== Clip {clip_label(src)} ({src.name}, Rohlänge {durations.get(src, 0):.0f} s) ==")
+            k += 1
+        lines.append(f"[{s.idx}] ({s.start:.1f}s) {s.text}")
+    return "\n".join(lines) + "\n"
 
 
 def _music_sections(items, segments: list[Segment], sentences) -> list[tuple[float, str]]:

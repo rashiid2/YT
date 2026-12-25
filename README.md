@@ -12,8 +12,19 @@ Architektur, Tech-Stack und Bau-Phasen: [docs/BAUPLAN.md](docs/BAUPLAN.md).
 - Punch-in-Zooms an Schnitten, automatisch aufs Gesicht zentriert
 - Motion Graphics im Creator-Stil (Glass-Karten, Listen, große animierte Wörter, Orts-Plaketten):
   ein lokales Sprachmodell (Qwen3 über Ollama) entscheidet, was wann kommt, Remotion rendert es
+- Virale Shorts: sucht die besten Momente aus den Clips und baut mehrere 8–20 s kurze 9:16-Clips mit
+  Hook, YouTube-Name, Wort-Untertiteln und fertigem Post-Text
 - Eigene Wortliste für Namen und feste Korrekturen (`config/local.yaml`, Vorlage `local.example.yaml`)
 - Export 16:9 (1920×1080, Standard) und 9:16 (1080×1920), Hardware-Encoding über VideoToolbox
+
+## Als App (Browser + Handy)
+
+```bash
+RASHID_PIN=1234 rashid web
+```
+
+Projekte, Uploads, Bibliothek, Feedback-Runden und das Gedächtnis des Agenten im Browser und als
+Homescreen-App auf dem iPhone. Details und Tailscale-Anleitung: [docs/WEBAPP.md](docs/WEBAPP.md).
 
 ## Einrichtung (einmalig)
 
@@ -35,6 +46,9 @@ rashid edit ~/Movies/DJI/clip1.MP4 ~/Movies/DJI/clip2.MP4 --name vlog01
 
 # Andere Musik-Stimmung, zusätzlich 9:16
 rashid edit ~/Movies/DJI/ --mood funny --format both
+
+# Drei kurze Shorts aus den Highlights (9:16, für TikTok/Reels/YouTube Shorts)
+rashid shorts ~/Movies/DJI/ --name koeln --count 3 --wishes "einer übers Bankdrücken"
 
 # EDL von Hand angepasst? Neu rendern ohne neue Analyse:
 rashid render output/vlog01_long.edl.json

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f1a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Rashid">
+  <title>Rashid</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/icon-180.png">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <a href="#/" class="brand"><span class="logo">R</span> Rashid</a>
+    <span id="job-pill" class="pill hidden"></span>
+  </header>
+  <main id="view" aria-live="polite"></main>
+  <nav class="tabs">
+    <a href="#/" data-tab="projekte"><span>🎬</span>Videos</a>
+    <a href="#/bibliothek" data-tab="bibliothek"><span>🎵</span>Bibliothek</a>
+    <a href="#/gedaechtnis" data-tab="gedaechtnis"><span>🧠</span>Gedächtnis<b id="brain-badge" class="badge hidden"></b></a>
+    <a href="#/system" data-tab="system"><span>⚙️</span>System</a>
+  </nav>
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

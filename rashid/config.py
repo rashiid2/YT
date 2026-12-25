@@ -135,7 +135,11 @@ class LLM(BaseModel):
     base_url: str = "http://localhost:11434/v1"
     model: str = "qwen3:8b"
     temperature: float = 0.2
-    timeout: float = 600
+    timeout: float = 900
+    max_context: int = 32768    # Obergrenze Kontextfenster bei Ollama (16 GB RAM)
+    num_predict: int = 4096     # Ollama: maximale Antwortlänge in Tokens
+    chunk_tokens: int = 6000    # lokales Modell: lange Transkripte in Teile dieser Größe planen (0 = nie)
+    keep_alive: int | str = 0   # Ollama: Modell nach der Antwort entladen, damit das Rendern den RAM hat
     no_think: bool = True  # Qwen3: "Denk-Modus" aus → viel schneller, reicht für diese Aufgabe
 
 
@@ -145,6 +149,34 @@ class Graphics(BaseModel):
     browser_executable: str | None = None  # leer = Remotion lädt eigenen Browser
     min_gap: float = 4.5        # Mindestabstand zwischen zwei Grafiken (Sekunden)
     max_per_minute: float = 8.0
+
+
+class Shorts(BaseModel):
+    """Ganz kurze 9:16-Highlight-Clips, die auf das YouTube-Video neugierig machen (rashid/shorts.py)."""
+    count: int = 3
+    min_seconds: float = 8
+    max_seconds: float = 20
+    layout: Literal["blur", "full"] = "blur"   # blur = Querformat mittig, unscharfer Hintergrund
+    handle: str = ""                    # Kanalhinweis oben, z. B. "YT: rashiidKT" (leer = keiner)
+    font: str = "Montserrat Black"      # liegt in rashid/assets/fonts
+    highlight_color: str = "&H00E9E26F" # aktuelles Wort (türkis wie in Rashids TikToks)
+    caption_size: float = 0.040
+    caption_margin_v: float = 0.21      # über der TikTok-Leiste, unter dem Videofenster
+    max_shot: float = 2.6               # längere Einstellungen bekommen einen Zoom-Schnitt
+    zoom_levels: list[float] = Field(default_factory=lambda: [1.0, 1.4])
+    push: float = 0.04
+
+
+class BrainCfg(BaseModel):
+    file: Path = Path("library/brain/regeln.yaml")   # Rashids gelernte Regeln (siehe rashid/brain.py)
+
+
+class Web(BaseModel):
+    data_dir: Path = Path("data")        # Projekte, hochgeladene Clips, Datenbank der App
+    host: str = "0.0.0.0"
+    port: int = 8765
+    pin: str = ""                        # leer = RASHID_PIN aus der Umgebung; beides leer = kein Schutz
+    max_parallel_jobs: int = 1           # 16 GB RAM: immer nur ein Schnitt gleichzeitig
 
 
 class Size(BaseModel):
@@ -180,6 +212,9 @@ class Config(BaseModel):
     images: Images = Images()
     maps: Maps = Maps()
     render: Render = Render()
+    shorts: Shorts = Shorts()
+    brain: BrainCfg = BrainCfg()
+    web: Web = Web()
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
