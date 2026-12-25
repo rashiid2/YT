@@ -184,11 +184,13 @@ class Worker:
         dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
         return dst
 
-    def _render(self, job: dict, logf: Path, n: int, regie: Path | None) -> None:
+    def _render(self, job: dict, logf: Path, n: int, regie: Path | None, no_llm: bool = False) -> None:
         pid = job["project_id"]
         args = ["edit", *self._clips(pid), "--name", f"v{n}"]
         if regie is not None:
             args += ["--direction", str(regie)]
+        elif no_llm:
+            args.append("--no-llm")
         self._exec(job, logf, "render", args)
         self._register(job, n)
 
@@ -233,12 +235,20 @@ class Worker:
             self._exec(job, logf, "regie", args)
         except Cancelled:
             raise
-        except JobError:
-            # Ohne Sprachmodell trotzdem ein Video liefern: Standard-Regie der Pipeline
+        except JobError as exc:
+            # Ohne Sprachmodell trotzdem ein Video liefern: Standard-Regie der Pipeline – und das sichtbar sagen
             with logf.open("a", encoding="utf-8") as fh:
                 fh.write("\nHinweis: Regisseur nicht erreichbar – rendere mit Standard-Regie.\n")
+            reason = str(exc).split(": ", 1)[-1]
+            (out / f"regie_v{n}.info.json").write_text(json.dumps({
+                "antwort": f"Achtung: Der Regisseur ist ausgefallen ({reason}). Diese Version ist nur automatisch "
+                           "geschnitten, ohne KI-Regie (keine Kürzung der Story, keine Grafiken). Unter System "
+                           "siehst du, ob der Regisseur bereit ist.",
+                "regeln": [], "fragen": []}, ensure_ascii=False), encoding="utf-8")
+            regie.unlink(missing_ok=True)
             regie = None
-        self._render(job, logf, n, regie if regie and regie.exists() else None)
+        # Ist der Regisseur gerade gescheitert, nicht beim Rendern noch einmal minutenlang auf ihn warten
+        self._render(job, logf, n, regie if regie and regie.exists() else None, no_llm=regie is None)
 
     def _feedback(self, job: dict, logf: Path) -> None:
         pid, n = job["project_id"], job["version"]

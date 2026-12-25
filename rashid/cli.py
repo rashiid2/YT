@@ -16,6 +16,8 @@ def _cmd_edit(args: argparse.Namespace) -> None:
     from .pipeline import EditOptions, edit
 
     cfg = load_config(args.config)
+    if args.no_llm:
+        cfg.llm.enabled = False
     formats = ("long", "short") if args.format == "both" else (args.format,)
     outputs = edit(args.inputs, cfg, EditOptions(
         formats=formats, name=args.name, mood=args.mood, music=not args.no_music,
@@ -124,6 +126,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Regie-Datei (JSON mit graphics/captions) statt Sprachmodell")
     e.add_argument("--no-transcript", action="store_true",
                    help="ohne Whisper nur nach Stille schneiden (keine Untertitel, keine Füllwörter)")
+    e.add_argument("--no-llm", action="store_true",
+                   help="ohne Sprachmodell (Untertitel-Stellen per Heuristik, keine KI-Grafiken)")
     e.add_argument("--transcript-only", action="store_true",
                    help="nur transkribieren (Transkript mit Satznummern für die Regie), nicht rendern")
     e.set_defaults(func=_cmd_edit)

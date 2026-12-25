@@ -13,12 +13,13 @@ Format der Regie-Datei: siehe ``REGIE_FORMAT`` (wird 1:1 dem Sprachmodell erklä
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .brain import AREAS, Brain, prompt_block
 from .config import REPO_ROOT, Config
-from .llm import chat_json
+from .llm import chat_json, estimate_tokens
 from .log import get_logger
 
 log = get_logger("regie")
@@ -120,30 +121,210 @@ def _parse(raw: dict) -> RegieResult:
     return RegieResult(clean_regie(regie), str(raw.get("antwort", "")).strip(), regeln, fragen)
 
 
+# -- Lange Videos: Transkript kompakt machen und in Teilen planen ----------------------------------
+_TIME = re.compile(r"^(\[\d+\]) \(\d+(?:\.\d+)?s\) ")
+_SENT = re.compile(r"^\[(\d+)\]")
+_CLIP = re.compile(r"^== Clip (\S+)")
+
+
+def compact(transcript: str) -> str:
+    """Zeitangaben aus den Satzzeilen entfernen – die Regie arbeitet mit Satznummern (spart ~20 % Tokens)."""
+    return "\n".join(_TIME.sub(r"\1 ", line) for line in transcript.splitlines())
+
+
+@dataclass
+class Part:
+    text: str
+    first: int
+    last: int
+    clips: list[str]
+
+
+def split_parts(transcript: str, max_tokens: int) -> list[Part]:
+    """An Clip-Grenzen in Teile von höchstens ``max_tokens`` schneiden (ein zu langer Clip wird geteilt)."""
+    parts: list[Part] = []
+    lines: list[str] = []
+    header = ""
+
+    def flush() -> None:
+        ids = [int(m.group(1)) for ln in lines if (m := _SENT.match(ln))]
+        if ids:
+            clips = [m.group(1) for ln in lines if (m := _CLIP.match(ln))]
+            parts.append(Part("\n".join(lines), min(ids), max(ids), clips))
+        lines.clear()
+
+    for line in transcript.splitlines():
+        if _CLIP.match(line):
+            header = line
+            if lines and estimate_tokens("\n".join(lines)) > max_tokens * 0.8:
+                flush()
+        elif lines and estimate_tokens("\n".join(lines)) > max_tokens:
+            flush()
+            if header:
+                lines.append(header + " (Fortsetzung)")
+        lines.append(line)
+    flush()
+    if len(parts) > 1 and estimate_tokens(parts[-1].text) < max_tokens * 0.25:
+        # winzigen Rest an den vorletzten Teil hängen statt einen eigenen Aufruf zu verschwenden
+        tail, prev = parts.pop(), parts.pop()
+        parts.append(Part(prev.text + "\n" + tail.text, prev.first, tail.last,
+                          list(dict.fromkeys(prev.clips + tail.clips))))
+    return parts
+
+
+def overview(transcript: str, width: int = 70) -> str:
+    """Ein Satz pro Clip – damit jeder Teil die ganze Story kennt."""
+    out, clip, taken = [], None, False
+    for line in transcript.splitlines():
+        m = _CLIP.match(line)
+        if m:
+            clip, taken = m.group(1), False
+        elif clip and not taken and _SENT.match(line):
+            out.append(f"- Clip {clip}: {line.split('] ', 1)[-1][:width]}")
+            taken = True
+    return "\n".join(out)
+
+
+def _ids_in(items, first: int, last: int) -> list:
+    from .trim import parse_ids
+
+    ids = sorted(i for i in parse_ids(items or []) if first <= i <= last)
+    out, run = [], []
+    for i in ids:  # wieder zu Bereichen zusammenfassen ("5-9")
+        if run and i == run[-1] + 1:
+            run.append(i)
+        else:
+            if run:
+                out.append(run[0] if len(run) == 1 else f"{run[0]}-{run[-1]}")
+            run = [i]
+    if run:
+        out.append(run[0] if len(run) == 1 else f"{run[0]}-{run[-1]}")
+    return out
+
+
+def _in_part(item: dict, part: Part) -> bool:
+    if item.get("clip") is not None:
+        return str(item["clip"]) in part.clips
+    try:
+        return part.first <= int(item.get("sentence", -1)) <= part.last
+    except (TypeError, ValueError):
+        return False
+
+
+def regie_for_part(regie: dict, part: Part) -> dict:
+    """Nur die Teile einer Regie, die in diesen Abschnitt fallen."""
+    out: dict = {}
+    for key in ("cut", "music_off", "captions", "hook"):
+        ids = _ids_in(regie.get(key), part.first, part.last)
+        if ids:
+            out[key] = ids
+    for key in ("graphics", "music", "extra"):
+        items = [g for g in regie.get(key, []) or [] if isinstance(g, dict) and _in_part(g, part)]
+        if items:
+            out[key] = items
+    montage = regie.get("montage")
+    if isinstance(montage, dict) and any(str(x.get("clip")) in part.clips for x in montage.get("parts", [])):
+        out["montage"] = montage
+    return out
+
+
+def merge(results: list[RegieResult]) -> RegieResult:
+    regie: dict = {}
+    for r in results:
+        for key, val in r.regie.items():
+            if key == "montage":
+                regie.setdefault("montage", val)
+            elif isinstance(val, list):
+                bucket = regie.setdefault(key, [])
+                for item in val:  # Clip-Anker können in zwei Teilen liegen → keine Dubletten
+                    if item not in bucket:
+                        bucket.append(item)
+    seen, regeln = set(), []
+    for r in results:
+        for rule in r.regeln:
+            k = str(rule.get("text", "")).casefold()
+            if k not in seen:
+                seen.add(k)
+                regeln.append(rule)
+    fragen = list(dict.fromkeys(f for r in results for f in r.fragen))
+    antwort = " ".join(r.antwort for r in results if r.antwort)
+    return RegieResult(clean_regie(regie), antwort, regeln, fragen)
+
+
+def _chunked(cfg: Config, transcript: str) -> list[Part] | None:
+    """Teile für das lokale Modell, oder None, wenn das Transkript in einem Stück geht."""
+    if cfg.llm.backend == "claude-cli" or cfg.llm.chunk_tokens <= 0:
+        return None
+    if estimate_tokens(transcript) <= cfg.llm.chunk_tokens * 1.3:
+        return None
+    parts = split_parts(transcript, cfg.llm.chunk_tokens)
+    return parts if len(parts) > 1 else None
+
+
+def _part_note(k: int, n: int, part: Part, story: str) -> str:
+    return (f"LANGES VIDEO: Du planst Teil {k} von {n} (Sätze {part.first}–{part.last}). Plane NUR diesen Teil, "
+            "die anderen Teile werden mit denselben Regeln geplant. Verwende nur Satznummern und Clip-Anker aus "
+            f"diesem Teil. Die \"antwort\" höchstens 1 Satz.\nÜberblick über das ganze Video:\n{story}\n\n")
+
+
 def plan(transcript: str, cfg: Config, brain: Brain, wishes: str = "") -> RegieResult:
     """Erste Regie für ein neues Video."""
-    user = (f"{library_summary(cfg)}\n\n"
-            + (f"Rashids Wünsche für dieses Video: {wishes}\n\n" if wishes.strip() else "")
-            + f"Transkript:\n{transcript}")
-    log.info("Regisseur plant die erste Version …")
-    return _parse(chat_json(SYSTEM + prompt_block(brain.rules("aktiv")), user, cfg.llm))
+    transcript = compact(transcript)
+    system = SYSTEM + prompt_block(brain.rules("aktiv"))
+    head = (f"{library_summary(cfg)}\n\n"
+            + (f"Rashids Wünsche für dieses Video: {wishes}\n\n" if wishes.strip() else ""))
+    parts = _chunked(cfg, transcript)
+    if parts is None:
+        log.info("Regisseur plant die erste Version …")
+        return _parse(chat_json(system, head + f"Transkript:\n{transcript}", cfg.llm))
+    story = overview(transcript)
+    results = []
+    for k, part in enumerate(parts, 1):
+        log.info("Regisseur plant Teil %d/%d (Sätze %d–%d) …", k, len(parts), part.first, part.last)
+        raw = chat_json(system, head + _part_note(k, len(parts), part, story) + f"Transkript:\n{part.text}",
+                        cfg.llm)
+        r = _parse(raw)
+        r.regie = regie_for_part(r.regie, part)  # nichts außerhalb des eigenen Teils übernehmen
+        results.append(r)
+    return merge(results)
 
 
 def revise(transcript: str, previous: dict, feedback: str, cfg: Config, brain: Brain,
            history: list[str] | None = None, previous_transcript: str | None = None) -> RegieResult:
     """Regie nach Rashids Feedback überarbeiten."""
+    transcript = compact(transcript)
+    system = SYSTEM + prompt_block(brain.rules("aktiv"))
     past = "\n".join(f"- {h}" for h in (history or [])[-6:])
-    user = (f"{library_summary(cfg)}\n\n"
-            + (f"Bisheriges Feedback in diesem Projekt:\n{past}\n\n" if past else "")
-            + f"Aktuelle Regie:\n{json.dumps(previous, ensure_ascii=False)}\n\n"
-            + (("ACHTUNG: Seit der letzten Version sind Clips dazugekommen oder weggefallen, die Satznummern "
-                "haben sich verschoben. Die aktuelle Regie bezieht sich auf DIESES alte Transkript – übertrage "
-                f"alle Entscheidungen auf die neuen Nummern:\n{previous_transcript}\n\n") if previous_transcript else "")
-            + f"Rashids neues Feedback zur letzten Version:\n{feedback}\n\n"
-            + "Gib die KOMPLETTE überarbeitete Regie zurück (nicht nur die Änderungen).\n\n"
-            + f"Transkript:\n{transcript}")
-    log.info("Regisseur überarbeitet die Regie nach Feedback …")
-    return _parse(chat_json(SYSTEM + prompt_block(brain.rules("aktiv")), user, cfg.llm))
+    head = (f"{library_summary(cfg)}\n\n"
+            + (f"Bisheriges Feedback in diesem Projekt:\n{past}\n\n" if past else ""))
+    tail = (f"Rashids neues Feedback zur letzten Version:\n{feedback}\n\n"
+            "Gib die KOMPLETTE überarbeitete Regie zurück (nicht nur die Änderungen).\n\n")
+    parts = _chunked(cfg, transcript)
+    if parts is None:
+        user = (head + f"Aktuelle Regie:\n{json.dumps(previous, ensure_ascii=False)}\n\n"
+                + (("ACHTUNG: Seit der letzten Version sind Clips dazugekommen oder weggefallen, die Satznummern "
+                    "haben sich verschoben. Die aktuelle Regie bezieht sich auf DIESES alte Transkript – übertrage "
+                    f"alle Entscheidungen auf die neuen Nummern:\n{compact(previous_transcript)}\n\n")
+                   if previous_transcript else "")
+                + tail + f"Transkript:\n{transcript}")
+        log.info("Regisseur überarbeitet die Regie nach Feedback …")
+        return _parse(chat_json(system, user, cfg.llm))
+    if previous_transcript:
+        log.warning("Neue Clips bei langem Video: Satznummern haben sich verschoben, die alte Regie wird "
+                    "pro Teil neu geplant statt übertragen.")
+        previous = {}
+    story = overview(transcript)
+    results = []
+    for k, part in enumerate(parts, 1):
+        log.info("Regisseur überarbeitet Teil %d/%d (Sätze %d–%d) …", k, len(parts), part.first, part.last)
+        user = (head + _part_note(k, len(parts), part, story)
+                + f"Aktuelle Regie für diesen Teil:\n{json.dumps(regie_for_part(previous, part), ensure_ascii=False)}\n\n"
+                + tail + "Betrifft das Feedback diesen Teil nicht, gib die Regie für diesen Teil unverändert zurück.\n\n"
+                + f"Transkript:\n{part.text}")
+        r = _parse(chat_json(system, user, cfg.llm))
+        r.regie = regie_for_part(r.regie, part)
+        results.append(r)
+    return merge(results)
 
 
 def brain_for(cfg: Config) -> Brain:

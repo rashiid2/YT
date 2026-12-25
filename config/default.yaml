@@ -86,9 +86,11 @@ llm:
   base_url: http://localhost:11434/v1
   model: qwen3:8b
   temperature: 0.2
-  timeout: 600
+  timeout: 900            # Sekunden pro Anfrage
   no_think: true           # Qwen3-Denkmodus aus (schneller)
   max_context: 32768       # Ollama: Kontextfenster wächst mit dem Transkript bis hierhin
+  num_predict: 4096        # Ollama: maximale Antwortlänge
+  chunk_tokens: 6000       # lokales Modell: lange Videos in Teilen dieser Größe planen (0 = nie)
   keep_alive: 0            # Ollama: Modell nach der Regie sofort entladen (RAM fürs Rendern)
 
 graphics:

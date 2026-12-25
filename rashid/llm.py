@@ -55,13 +55,21 @@ def _is_ollama(base_url: str) -> bool:
     return ":11434" in base_url or "ollama" in base_url.lower()
 
 
-def _context_size(system: str, user: str, cfg: LLM) -> int:
-    """Kontextfenster passend zur Eingabe (≈ 3 Zeichen pro Token) plus Platz für die Antwort.
+def estimate_tokens(text: str) -> int:
+    """Vorsichtige Schätzung: deutscher Text mit Zahlen/Satznummern ≈ 2,2 Zeichen pro Token.
 
-    Ollama nimmt sonst nur ein kleines Standard-Fenster und schneidet lange Transkripte
-    (z. B. 35 Clips / 40 Minuten) stillschweigend ab – die Regie sieht dann nur den Anfang.
+    (Mit 3 Zeichen/Token wurde ein 40-Minuten-Transkript auf Rashids Mac um ~35 % unterschätzt.)
     """
-    need = (len(system) + len(user)) // 3 + 6000
+    return len(text) * 10 // 22 + 1
+
+
+def _context_size(system: str, user: str, cfg: LLM) -> int:
+    """Kontextfenster = Eingabe + Platz für die komplette Antwort, auf 4096 aufgerundet.
+
+    Ollama nimmt sonst nur ein kleines Standard-Fenster und schneidet lange Transkripte ab, oder
+    verwirft mitten in der Antwort Teile des Kontexts ("context shift") und schreibt dann endlos.
+    """
+    need = estimate_tokens(system) + estimate_tokens(user) + cfg.num_predict + 1024
     size = ((need + 4095) // 4096) * 4096
     return max(8192, min(cfg.max_context, size))
 
@@ -69,22 +77,27 @@ def _context_size(system: str, user: str, cfg: LLM) -> int:
 def _ollama_native(system: str, user: str, cfg: LLM) -> dict:
     base = cfg.base_url.rstrip("/").removesuffix("/v1")
     num_ctx = _context_size(system, user, cfg)
-    if (len(system) + len(user)) // 3 + 4000 > num_ctx:
-        log.warning("Transkript ist sehr lang (~%d Tokens) – das lokale Modell sieht evtl. nicht alles. "
-                    "Für lange Videos besser Claude als Regisseur (llm.backend: claude-cli).",
-                    (len(system) + len(user)) // 3)
+    prompt_tokens = estimate_tokens(system) + estimate_tokens(user)
+    if prompt_tokens + cfg.num_predict > num_ctx:
+        raise LLMError(f"Eingabe zu lang für das lokale Modell (~{prompt_tokens} Tokens, Fenster {num_ctx}). "
+                       "Kleinere Teile planen (llm.chunk_tokens) oder Claude als Regisseur nutzen.")
     body = {
         "model": cfg.model, "stream": False, "format": "json",
         "keep_alive": cfg.keep_alive,   # 0 = Modell direkt danach entladen → RAM frei fürs Rendern
-        "options": {"temperature": cfg.temperature, "num_ctx": num_ctx},
+        "options": {"temperature": cfg.temperature, "num_ctx": num_ctx, "num_predict": cfg.num_predict},
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": user + (" /no_think" if cfg.no_think else "")}],
     }
-    log.info("Lokales Modell %s mit Kontext %d Tokens", cfg.model, num_ctx)
+    log.info("Lokales Modell %s: ~%d Tokens Eingabe, Kontext %d", cfg.model, prompt_tokens, num_ctx)
     req = urllib.request.Request(base + "/api/chat", data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
-        data = json.loads(resp.read())
+    try:
+        with urllib.request.urlopen(req, timeout=cfg.timeout) as resp:
+            data = json.loads(resp.read())
+    except TimeoutError as exc:
+        raise LLMError(f"Lokales Modell hat nach {cfg.timeout:.0f} s nicht geantwortet") from exc
+    if data.get("done_reason") == "length":
+        raise LLMError(f"Antwort abgeschnitten (mehr als {cfg.num_predict} Tokens)")
     return _extract_json(data["message"]["content"])
 
 
@@ -98,6 +111,8 @@ def chat_json(system: str, user: str, cfg: LLM, retries: int = 2) -> dict:
             try:
                 return _ollama_native(system, user, cfg)
             except urllib.error.URLError as exc:
+                if isinstance(exc.reason, TimeoutError):
+                    raise LLMError(f"Lokales Modell hat nach {cfg.timeout:.0f} s nicht geantwortet") from exc
                 raise LLMError(f"Ollama unter {cfg.base_url} nicht erreichbar ({exc.reason}). "
                                f"Mac: `ollama serve` starten und `ollama pull {cfg.model}`.") from exc
             except (KeyError, ValueError, LLMError) as exc:

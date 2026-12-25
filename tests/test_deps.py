@@ -59,3 +59,54 @@ def test_ollama_native_sends_num_ctx_and_unloads():
         assert seen["body"]["keep_alive"] == 0
     finally:
         srv.shutdown()
+
+
+def test_long_transcript_is_planned_in_parts(monkeypatch, tmp_path):
+    from rashid import regie
+    from rashid.brain import Brain
+    from rashid.config import Config
+
+    lines, n = [], 0
+    for c in range(12):
+        lines.append(f"== Clip {100000 + c} (clip{c}.mp4, Rohlänge 60 s) ==")
+        for _ in range(30):
+            n += 1
+            lines.append(f"[{n}] ({n * 2.0:.1f}s) Heute sind wir beim Turnier in Frankfurt und es ist richtig laut hier, bro.")
+    transcript = "\n".join(lines)
+    cfg = Config()
+    cfg.paths.music_dir = tmp_path / "m"
+    cfg.images.user_dir = tmp_path / "i"
+    cfg.sfx.user_dir = tmp_path / "s"
+    cfg.llm.chunk_tokens = 3000
+    calls = []
+
+    def fake(system, user, llm):
+        calls.append(user)
+        ids = [int(x) for x in __import__("re").findall(r"^\[(\d+)\]", user.split("Transkript:\n")[-1], __import__("re").M)]
+        assert "(2.0s)" not in user  # Zeitangaben entfernt
+        return {"regie": {"cut": [ids[0], 99999], "captions": [ids[-1]],
+                          "graphics": [{"type": "kinetic", "sentence": ids[1], "words": ["LAUT"]}]},
+                "antwort": "ok", "regeln": [{"bereich": "schnitt", "text": "Turniere kurz halten"}]}
+
+    monkeypatch.setattr(regie, "chat_json", fake)
+    res = regie.plan(transcript, cfg, Brain(tmp_path / "b.yaml"))
+    assert len(calls) > 1
+    assert all("Überblick über das ganze Video" in c for c in calls)
+    assert 99999 not in res.regie["cut"]                       # fremde Satznummern verworfen
+    assert len(res.regie["graphics"]) == len(calls)
+    assert len(res.regeln) == 1                                 # Regelvorschläge nicht doppelt
+    prev = res.regie
+    res2 = regie.revise(transcript, prev, "Mehr Grafiken", cfg, Brain(tmp_path / "b.yaml"))
+    assert "Aktuelle Regie für diesen Teil" in calls[-1]
+
+
+def test_split_parts_respects_limit():
+    from rashid.regie import split_parts
+    from rashid.llm import estimate_tokens
+
+    t = "\n".join(["== Clip 1 (a, Rohlänge 9 s) =="] + [f"[{i}] Satz Nummer {i} mit etwas Text dran." for i in range(1, 400)])
+    parts = split_parts(t, 1500)
+    assert len(parts) > 2
+    assert all(estimate_tokens(p.text) < 1500 * 1.2 for p in parts)
+    assert parts[1].text.startswith("== Clip 1") and parts[1].clips == ["1"]
+    assert [p.first for p in parts] == sorted(p.first for p in parts)
