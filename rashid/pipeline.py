@@ -125,6 +125,11 @@ def edit(inputs: list[Path], cfg: Config, opts: EditOptions) -> list[Path]:
         }
         plan_zooms(segments, faces, cfg.zoom)
 
+    if cfg.look.auto_exposure:
+        from .exposure import measure, plan_exposure
+        used = {s.source for s in segments}
+        plan_exposure(segments, {i.path: measure(i, work / "luma") for i in infos if i.path in used}, cfg.look)
+
     if not opts.graphics:
         cfg = cfg.model_copy(deep=True)
         cfg.graphics.enabled = False

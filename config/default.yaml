@@ -110,6 +110,9 @@ look:
   lut_file: null           # eigene .cube-LUT, z. B. library/luts/meinlook.cube
   lut_strength: 1.0
   vignette: true
+  auto_exposure: true      # dunkle Aufnahmen (Gegenlicht, Halle) automatisch aufhellen
+  exposure_target: 0.36    # Helligkeit (0–1), ab der nichts mehr verändert wird
+  max_gamma: 1.5           # höchstens so stark aufhellen
 
 transitions:
   flash_on_clip_change: true   # kurzer Weiß-Flash + Whoosh, wenn ein neuer Clip beginnt
@@ -145,6 +148,8 @@ render:
   x264_preset: medium
   audio_bitrate: "192k"
   loudness_lufs: -14
+  chunk_seconds: 90        # lange Videos in Abschnitten rendern, damit der RAM reicht (0 = ein Durchlauf)
+  chunk_parallel: 1        # Abschnitte gleichzeitig (mehr = schneller, braucht mehr RAM)
 
 shorts:                    # ganz kurze 9:16-Clips aus den Highlights (rashid shorts)
   count: 3

@@ -97,6 +97,9 @@ class Look(BaseModel):
     lut_file: Path | None = None  # eigene .cube-LUT (überschreibt preset)
     lut_strength: float = 1.0
     vignette: bool = True
+    auto_exposure: bool = True      # dunkle Abschnitte aufhellen (Gamma pro Abschnitt)
+    exposure_target: float = 0.36   # Helligkeit (0–1), ab der nichts mehr verändert wird
+    max_gamma: float = 1.5
 
 
 class Transitions(BaseModel):
@@ -194,6 +197,8 @@ class Render(BaseModel):
     x264_preset: str = "medium"
     audio_bitrate: str = "192k"
     loudness_lufs: float = -14
+    chunk_seconds: float = 90   # lange Videos in Abschnitten rendern (0 = immer ein Durchlauf)
+    chunk_parallel: int = 1     # Abschnitte gleichzeitig (mehr = schneller, braucht mehr RAM)
 
 
 class Config(BaseModel):
