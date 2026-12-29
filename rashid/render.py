@@ -389,6 +389,7 @@ def _audio_chains(edl: EDL, cfg: Config, args: list[str], chains: list[str], nex
         chains.append("[vmix][duck]amix=inputs=2:normalize=0:duration=first[mix]")
         audio_out = "[mix]"
     chains.append(f"{audio_out}loudnorm=I={cfg.render.loudness_lufs}:TP=-1.5:LRA=11,"
+                  "alimiter=limit=0.8:level=false,"  # loudnorm überschießt sonst (gemessen +1,7 dBFS)
                   f"aresample={_SR}[aout]")
 
 
