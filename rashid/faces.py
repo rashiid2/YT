@@ -29,13 +29,35 @@ class FaceSample:
     h: float   # Gesichtshöhe relativ zur Bildhöhe
 
 
-def _detector():
+def opencv_status() -> tuple[bool, str]:
+    """(ok, Beschreibung) – prüft, ob OpenCV die Haar-Cascades für die Gesichtserkennung hat.
+
+    mflux (Bildgenerierung) zieht ``opencv-python`` nach; ohne Obergrenze installiert pip OpenCV 5,
+    das die Haar-Cascades nicht mehr enthält und das funktionierende OpenCV 4 überschreibt.
+    """
     try:
         import cv2
-    except ImportError as exc:
-        raise RuntimeError("OpenCV fehlt: `pip install -e .` erneut ausführen") from exc
+    except ImportError:
+        return False, "OpenCV fehlt"
+    if not hasattr(cv2, "CascadeClassifier") or not hasattr(cv2, "data"):
+        return False, f"OpenCV {cv2.__version__} ohne Gesichtserkennung (Version 4 nötig)"
+    return True, f"OpenCV {cv2.__version__}"
+
+
+OPENCV_FIX = ("pip uninstall -y opencv-python opencv-python-headless && "
+              "pip install -e '.[mac,images-mac,web,dev]'   (oder ./scripts/update_mac.sh)")
+
+
+def _detector():
+    ok, detail = opencv_status()
+    if not ok:
+        return None
+    import cv2
+
     frontal = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
     profile = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_profileface.xml")
+    if frontal.empty() or profile.empty():
+        return None
     return cv2, frontal, profile
 
 
@@ -44,7 +66,14 @@ def track_faces(info: MediaInfo, work_dir: Path, sample_fps: float = 2.0) -> lis
     if cache.exists():
         return [FaceSample(**s) for s in json.loads(cache.read_text())]
 
-    cv2, frontal, profile = _detector()
+    detector = _detector()
+    if detector is None:
+        # Lieber ohne Gesichtsverfolgung weiterschneiden (Zooms dann mittig) als das Video abbrechen.
+        # Nichts cachen: nach der Reparatur werden die Gesichter beim nächsten Lauf gefunden.
+        log.warning("Gesichtserkennung nicht verfügbar (%s) – Zooms ohne Gesichtsverfolgung. Reparatur: %s",
+                    opencv_status()[1], OPENCV_FIX)
+        return []
+    cv2, frontal, profile = detector
     import numpy as np
 
     sw, sh = info.display_size

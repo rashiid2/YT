@@ -45,9 +45,16 @@ def find_own_image(query: str, user_dir: Path) -> Path | None:
 def _backend(cfg: Images) -> str:
     if cfg.backend != "auto":
         return cfg.backend
-    if platform.system() == "Darwin" and platform.machine() == "arm64" and shutil.which("mflux-generate"):
+    if platform.system() == "Darwin" and platform.machine() == "arm64" and _mflux_exe():
         return "mflux"
     return "diffusers"
+
+
+def _mflux_exe() -> str | None:
+    """mflux-generate liegt in der venv – auch finden, wenn die venv nicht im PATH ist (launchd)."""
+    import sys
+
+    return shutil.which("mflux-generate") or shutil.which("mflux-generate", path=str(Path(sys.executable).parent))
 
 
 _PIPE = None
@@ -69,7 +76,7 @@ def _gen_diffusers(prompt: str, out: Path, cfg: Images) -> None:
 
 
 def _gen_mflux(prompt: str, out: Path, cfg: Images) -> None:
-    cmd = ["mflux-generate", "--model", "schnell", "--prompt", prompt + _STYLE, "--steps", str(cfg.mflux_steps),
+    cmd = [_mflux_exe() or "mflux-generate", "--model", "schnell", "--prompt", prompt + _STYLE, "--steps", str(cfg.mflux_steps),
            "-q", "4", "--width", str(cfg.size), "--height", str(cfg.size), "--seed",
            str(int(hashlib.sha1(prompt.encode()).hexdigest()[:6], 16)), "--output", str(out)]
     proc = subprocess.run(cmd, capture_output=True, text=True)

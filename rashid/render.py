@@ -1,4 +1,8 @@
-"""Renderer: setzt eine EDL in einem einzigen FFmpeg-Durchlauf um.
+"""Renderer: setzt eine EDL mit FFmpeg um.
+
+Kurze Videos laufen in einem Durchlauf. Lange Videos werden in Bild-Abschnitte (``render.chunk_seconds``)
+geteilt, der Ton läuft einmal komplett durch, am Ende wird ohne Neukodierung zusammengefügt. So bleibt
+der Speicherbedarf unabhängig von der Videolänge (13 min in einem Durchlauf brauchten über 12 GB RAM).
 
 Strategie (performant, kein Frame-Loop in Python):
 - Aufeinanderfolgende Abschnitte derselben Quelle bilden einen "Run" mit eigenem
@@ -13,6 +17,8 @@ Strategie (performant, kein Frame-Loop in Python):
 from __future__ import annotations
 
 import platform
+import shutil
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -24,6 +30,7 @@ from .log import get_logger
 log = get_logger("render")
 
 _SR = 48000
+FONTS_DIR = Path(__file__).resolve().parent / "assets" / "fonts"  # mitgelieferte Schriften (OFL)
 
 
 @dataclass
@@ -58,6 +65,18 @@ def _mute_ranges(edl: EDL) -> list[tuple[float, float]]:
 def _window_expr(ranges: list[tuple[float, float]], fade: float) -> str:
     """ffmpeg-Ausdruck: 1 innerhalb der Bereiche, 0 außerhalb, mit linearen Blenden."""
     return "+".join(f"min(1,max(0,(t-{a:.3f})/{fade}))*min(1,max(0,({b:.3f}-t)/{fade}))" for a, b in ranges)
+
+
+def _gamma_filter(run: "_Run", fps: int) -> str:
+    """Aufhellung pro Abschnitt (Zeit = Run-lokale Ausgabezeit), leer wenn nichts zu tun ist."""
+    if all(s.gamma == 1.0 for s in run.segments):
+        return ""
+    half, t, terms = 0.5 / fps, 0.0, []
+    for s in run.segments:
+        if s.gamma != 1.0:
+            terms.append(f"between(t,{t - half:.6f},{t + s.duration - half:.6f})*{s.gamma - 1:.3f}")
+        t += s.duration
+    return f",eq=gamma='1+{'+'.join(terms)}':eval=frame"
 
 
 def _runs(segments: list[Segment]) -> list[_Run]:
@@ -98,6 +117,29 @@ def _geometry(info: MediaInfo, fmt: str, w: int, h: int, seg: Segment | None = N
         return f"crop={crop_w}:{crop_h}:{x}:{y},scale={w}:{h}:flags=lanczos,setsar=1"
     return (f"scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos,"
             f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
+
+
+def _window_filter(seg: Segment, w: int, h: int, i: int) -> str:
+    """9:16 mit dem ganzen Querformat-Bild in der Mitte (Look aus Rashids TikToks).
+
+    ``blur``: Hintergrund = dasselbe Bild groß und unscharf. Bei ``zoom`` > 1 wächst das Fenster
+    schnell auf die Zoomstufe (Punch-in aufs Gesicht), sonst fährt es mit ``push`` langsam rein.
+    ``shrink``: kleines Fenster auf Schwarz.
+    """
+    if seg.layout == "shrink":
+        return f"scale={int(w * 0.67) // 2 * 2}:-2:flags=lanczos,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    if seg.zoom > 1.0:
+        z = f"(1+{seg.zoom - 1:.4f}*(1-pow(1-min(1,t/0.3),3))+{seg.push:.4f}*t/{seg.duration:.3f})"
+    else:
+        z = f"(1+{seg.push:.4f}*t/{seg.duration:.3f})"
+    # Hintergrund in Viertelgröße weichzeichnen: sieht gleich aus, kostet einen Bruchteil
+    bw, bh = w // 8 * 2, h // 8 * 2
+    return (f"split[bg{i}][fg{i}];"
+            f"[bg{i}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},gblur=sigma=11,"
+            f"eq=brightness=-0.05,scale={w}:{h}:flags=bicubic,setsar=1[bb{i}];"
+            f"[fg{i}]scale=w='2*trunc({w}*{z}/2)':h='2*trunc({w}*ih/iw*{z}/2)':eval=frame:flags=bicubic,"
+            f"setsar=1[ff{i}];"
+            f"[bb{i}][ff{i}]overlay=x='max(W-w,min(0,W/2-{seg.focus_x:.4f}*w))':y='(H-h)/2':eval=frame,setsar=1")
 
 
 def _zoom_filter(run: "_Run", info: MediaInfo, w: int, h: int, fps: int) -> str | None:
@@ -182,7 +224,10 @@ def _encoder_args(cfg: Config) -> list[str]:
 
 def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
                   overlays: list[tuple[GraphicCue, Path]] | None = None,
-                  brolls: list[tuple[BRollCue, Path]] | None = None) -> list[str]:
+                  brolls: list[tuple[BRollCue, Path]] | None = None,
+                  *, video: bool = True, audio: bool = True, ass_offset: float = 0.0) -> list[str]:
+    """``video``/``audio`` schalten eine Spur ab (Rendern in Abschnitten); ``ass_offset`` ist die
+    Startzeit dieses Abschnitts im ganzen Video, damit die Untertitel-Datei gemeinsam genutzt wird."""
     size = cfg.render.long if edl.format == "long" else cfg.render.short
     w, h, fps = size.width, size.height, cfg.render.fps
     snap_to_frames(edl, fps)
@@ -198,34 +243,57 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         info = infos.setdefault(run_.source, probe(run_.source))
         args += [*hwaccel, "-ss", f"{run_.start:.4f}", "-t", f"{run_.end - run_.start + 0.5:.4f}",
                  "-i", str(run_.source)]
-        geometry = _zoom_filter(run_, info, w, h, fps) or _geometry(
-            info, edl.format, w, h, run_.segments[0] if edl.format == "short" else None)
+        if audio:
+            # Ohne Bildspur gleicht concat nichts aus: jeden Run auf die Bildlänge bringen, sonst
+            # summieren sich die Rundungen an den Schnitten (0,17 s auf 13 min) zu versetztem Ton.
+            length = sum(s.duration for s in run_.segments)
+            exact = "" if video else f",apad=whole_dur={length:.6f},atrim=duration={length:.6f}"
+            chains.append(
+                f"[{i}:a:0]aresample={_SR},aformat=channel_layouts=stereo,asetnsamples=n=64,"
+                f"aselect='{_select_expr(run_)}',asetpts=N/SR/TB{exact}[a{i}]"
+            )
+        if not video:
+            continue
+        first = run_.segments[0]
+        if edl.format == "short" and first.layout and info.display_size[0] > info.display_size[1]:
+            geometry = _window_filter(first, w, h, i)
+        else:
+            geometry = _zoom_filter(run_, info, w, h, fps) or _geometry(
+                info, edl.format, w, h, first if edl.format == "short" else None)
         chains.append(
             f"[{i}:v:{info.video_index}]fps={fps},select='{_select_expr(run_, 0.5 / fps)}',setpts=N/{fps}/TB,"
-            f"{geometry},format=yuv420p[v{i}]"
-        )
-        chains.append(
-            f"[{i}:a:0]aresample={_SR},aformat=channel_layouts=stereo,asetnsamples=n=64,"
-            f"aselect='{_select_expr(run_)}',asetpts=N/SR/TB[a{i}]"
+            f"{geometry},format=yuv420p{_gamma_filter(run_, fps)}[v{i}]"
         )
     n = len(runs)
-    concat_in = "".join(f"[v{i}][a{i}]" for i in range(n))
-    chains.append(f"{concat_in}concat=n={n}:v=1:a=1[vcat][vraw]")
-    # Stimme zuerst auf Ziel-Lautheit bringen, damit die Musik-Pegel planbar sind
-    chains.append(f"[vraw]loudnorm=I={cfg.music.voice_lufs}:TP=-2:LRA=11,aresample={_SR}[voice0]")
-    mute = _mute_ranges(edl)
-    if mute:
-        # Musik-Edit: Originalton in diesen Abschnitten stumm (kurze Blenden gegen Knackser)
-        chains.append(f"[voice0]volume='max(0,1-({_window_expr(mute, 0.08)}))':eval=frame[voice]")
-    else:
-        chains.append("[voice0]anull[voice]")
+    concat_in = "".join((f"[v{i}]" if video else "") + (f"[a{i}]" if audio else "") for i in range(n))
+    chains.append(f"{concat_in}concat=n={n}:v={int(video)}:a={int(audio)}"
+                  + ("[vcat]" if video else "") + ("[vraw]" if audio else ""))
+    next_input = n
+    video_out = ""
+    if video:
+        video_out, next_input = _video_chains(edl, cfg, args, chains, next_input, ass_file, overlays, brolls,
+                                              ass_offset)
+    if audio:
+        _audio_chains(edl, cfg, args, chains, next_input)
 
+    args += ["-filter_complex", ";".join(chains)]
+    if video:
+        args += ["-map", video_out, *_encoder_args(cfg), "-r", str(fps)]
+    if audio:
+        args += ["-map", "[aout]", "-c:a", "aac", "-b:a", cfg.render.audio_bitrate]
+    args += ["-t", f"{edl.duration:.3f}", "-movflags", "+faststart", str(output)]
+    return args
+
+
+def _video_chains(edl: EDL, cfg: Config, args: list[str], chains: list[str], next_input: int,
+                  ass_file: Path | None, overlays: list[tuple[GraphicCue, Path]] | None,
+                  brolls: list[tuple[BRollCue, Path]] | None, ass_offset: float) -> tuple[str, int]:
+    """Farblook, B-Roll, Grafiken und Untertitel auf ``[vcat]``. Gibt Ausgabe-Label und nächsten Input zurück."""
     video_out = "[vcat]"
     grade = [f for f in (_look_filter(cfg), _flash_filter(edl, cfg.transitions.flash_strength)) if f]
     if grade:
         chains.append(f"[vcat]{','.join(grade)}[vgrade]")
         video_out = "[vgrade]"
-    next_input = n
     # B-Roll im Vollbild (Ton läuft weiter), unter Grafiken und Untertiteln
     for k, (cue, clip) in enumerate(brolls or []):
         args += ["-i", str(clip)]
@@ -241,8 +309,24 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         video_out = f"[vo{k}]"
         next_input += 1
     if ass_file is not None:
-        chains.append(f"{video_out}ass=filename='{_escape_filter_path(ass_file)}'[vsub]")
+        shift = f"setpts=PTS+{ass_offset:.6f}/TB," if ass_offset else ""
+        back = f",setpts=PTS-{ass_offset:.6f}/TB" if ass_offset else ""
+        chains.append(f"{video_out}{shift}ass=filename='{_escape_filter_path(ass_file)}'"
+                      f":fontsdir='{_escape_filter_path(FONTS_DIR)}'{back}[vsub]")
         video_out = "[vsub]"
+    return video_out, next_input
+
+
+def _audio_chains(edl: EDL, cfg: Config, args: list[str], chains: list[str], next_input: int) -> None:
+    """Stimme, Soundeffekte und Musik mischen: ``[vraw]`` → ``[aout]``."""
+    # Stimme zuerst auf Ziel-Lautheit bringen, damit die Musik-Pegel planbar sind
+    chains.append(f"[vraw]loudnorm=I={cfg.music.voice_lufs}:TP=-2:LRA=11,aresample={_SR}[voice0]")
+    mute = _mute_ranges(edl)
+    if mute:
+        # Musik-Edit: Originalton in diesen Abschnitten stumm (kurze Blenden gegen Knackser)
+        chains.append(f"[voice0]volume='max(0,1-({_window_expr(mute, 0.08)}))':eval=frame[voice]")
+    else:
+        chains.append("[voice0]anull[voice]")
 
     duration = edl.duration
     # Soundeffekte: eigener Bus, nicht geduckt, wird mit der Stimme gemischt
@@ -305,12 +389,69 @@ def build_command(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         chains.append("[vmix][duck]amix=inputs=2:normalize=0:duration=first[mix]")
         audio_out = "[mix]"
     chains.append(f"{audio_out}loudnorm=I={cfg.render.loudness_lufs}:TP=-1.5:LRA=11,"
+                  "alimiter=limit=0.8:level=false,"  # loudnorm überschießt sonst (gemessen +1,7 dBFS)
                   f"aresample={_SR}[aout]")
 
-    args += ["-filter_complex", ";".join(chains), "-map", video_out, "-map", "[aout]",
-             *_encoder_args(cfg), "-r", str(fps), "-c:a", "aac", "-b:a", cfg.render.audio_bitrate,
-             "-t", f"{duration:.3f}", "-movflags", "+faststart", str(output)]
-    return args
+
+def split_edl(edl: EDL, seconds: float, busy: list[tuple[float, float]] = ()) -> list[tuple[float, EDL]]:
+    """Teilt die Timeline an Schnitten in Abschnitte von etwa ``seconds`` → [(Startzeit, Teil-EDL)].
+
+    Nie mitten in einer Grafik oder B-Roll (``busy``). Untertitel und Ton bleiben außen vor.
+    """
+    parts: list[tuple[float, EDL]] = []
+    start = pos = 0.0
+    cur: list[Segment] = []
+
+    def close() -> None:
+        end = start + sum(s.duration for s in cur)
+        # auch Blitze knapp jenseits der Grenze mitnehmen, damit sie nicht abgeschnitten wirken
+        flashes = [t.model_copy(update={"at": t.at - start}) for t in edl.transitions
+                   if start - 0.5 <= t.at <= end + 0.5]
+        parts.append((start, EDL(format=edl.format, segments=list(cur), transitions=flashes)))
+
+    for seg in edl.segments:
+        if cur and pos - start >= seconds and not any(a - 0.05 < pos < b + 0.05 for a, b in busy):
+            close()
+            start, cur = pos, []
+        cur.append(seg)
+        pos += seg.duration
+    if cur:
+        close()
+    return parts
+
+
+def _render_chunked(edl: EDL, cfg: Config, tmp: Path, ass_file: Path | None,
+                    overlays: list[tuple[GraphicCue, Path]], brolls: list[tuple[BRollCue, Path]]) -> None:
+    fps = cfg.render.fps
+    snap_to_frames(edl, fps)
+    items = [*overlays, *brolls]
+    parts = split_edl(edl, cfg.render.chunk_seconds, [(c.start, c.start + c.duration) for c, _ in items])
+    work = tmp.with_name(tmp.stem + ".teile")
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+
+    def shifted(pairs, a: float, b: float):
+        return [(c.model_copy(update={"start": c.start - a}), f) for c, f in pairs if a - 1e-3 <= c.start < b - 1e-3]
+
+    def video_part(k: int) -> Path:
+        a, part = parts[k]
+        b = a + part.duration
+        out = work / f"bild_{k:03d}.mp4"
+        run(build_command(part, cfg, out, ass_file, shifted(overlays, a, b), shifted(brolls, a, b),
+                          audio=False, ass_offset=a))
+        log.info("Bild-Abschnitt %d/%d fertig (%.0f–%.0f s)", k + 1, len(parts), a, b)
+        return out
+
+    sound = work / "ton.m4a"
+    run(build_command(edl, cfg, sound, None, video=False))
+    log.info("Ton fertig")
+    with ThreadPoolExecutor(max(1, cfg.render.chunk_parallel)) as pool:
+        files = list(pool.map(video_part, range(len(parts))))
+    listing = work / "liste.txt"
+    listing.write_text("".join(f"file '{f.name}'\n" for f in files), encoding="utf-8")
+    run(["ffmpeg", "-hide_banner", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing),
+         "-i", str(sound), "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", str(tmp)])
+    shutil.rmtree(work, ignore_errors=True)
 
 
 def render(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
@@ -320,9 +461,12 @@ def render(edl: EDL, cfg: Config, output: Path, ass_file: Path | None,
         raise ValueError("EDL enthält keine Abschnitte – nichts zu rendern")
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_name(output.stem + ".part" + output.suffix)
-    cmd = build_command(edl, cfg, tmp, ass_file, overlays, brolls)
     log.info("Rendere %s (%s, %.1f s, %d Schnitte) …", output.name, edl.format, edl.duration, len(edl.segments))
-    run(cmd)
+    chunk = cfg.render.chunk_seconds
+    if chunk > 0 and edl.duration > 1.5 * chunk:
+        _render_chunked(edl, cfg, tmp, ass_file, overlays or [], brolls or [])
+    else:
+        run(build_command(edl, cfg, tmp, ass_file, overlays, brolls))
     tmp.replace(output)
     log.info("Fertig: %s", output)
     return output

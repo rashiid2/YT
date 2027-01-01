@@ -36,7 +36,9 @@ def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("{", "(").replace("}", ")")
 
 
-def group_words(words: list[Word], cfg: Captions, fmt: str = "long") -> list[list[Word]]:
+def group_words(words: list[Word], cfg: Captions, fmt: str = "long",
+                breaks: list[float] | None = None) -> list[list[Word]]:
+    """``breaks`` = Schnittpunkte, über die keine Einblendung hinweglaufen soll."""
     max_words = cfg.short_max_words if fmt == "short" else cfg.max_words
     max_chars = cfg.short_max_chars if fmt == "short" else cfg.max_chars
     groups: list[list[Word]] = []
@@ -48,6 +50,7 @@ def group_words(words: list[Word], cfg: Captions, fmt: str = "long") -> list[lis
             or len(" ".join(x.text for x in cur + [w])) > max_chars
             or w.start - cur[-1].end > _MAX_GAP
             or cur[-1].text.endswith(_SENTENCE_END)
+            or any(cur[-1].start < b <= w.start + 0.05 for b in breaks or [])
         ):
             groups.append([w])
         else:
@@ -55,7 +58,8 @@ def group_words(words: list[Word], cfg: Captions, fmt: str = "long") -> list[lis
     return groups
 
 
-def build_ass(words: list[Word], cfg: Captions, width: int, height: int, fmt: str) -> str:
+def build_ass(words: list[Word], cfg: Captions, width: int, height: int, fmt: str,
+              breaks: list[float] | None = None) -> str:
     size = int(height * (cfg.short_size if fmt == "short" else cfg.long_size))
     margin_v = int(height * (cfg.short_margin_v if fmt == "short" else cfg.long_margin_v))
     outline = max(1, round(cfg.outline * height / 1920))
@@ -72,7 +76,7 @@ def build_ass(words: list[Word], cfg: Captions, width: int, height: int, fmt: st
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     lines = []
-    groups = group_words(words, cfg, fmt)
+    groups = group_words(words, cfg, fmt, breaks)
     for gi, group in enumerate(groups):
         next_start = groups[gi + 1][0].start if gi + 1 < len(groups) else group[-1].end + _HOLD
         group_end = min(group[-1].end + _HOLD, next_start)
@@ -92,6 +96,9 @@ def build_ass(words: list[Word], cfg: Captions, width: int, height: int, fmt: st
                     parts.append(f"{{\\1c{_rgb(cfg.upcoming_color)}\\1a{_alpha(cfg.upcoming_color)}"
                                  f"\\3a{_alpha(cfg.upcoming_color)}}}{t}")
             pop = (f"{{\\fscx80\\fscy80\\t(0,{cfg.pop_ms},\\fscx100\\fscy100)}}" if wi == 0 else "")
+            if fmt == "short" and len(" ".join(texts)) > 12:
+                # lange Wörter passen in 9:16 sonst nicht in die Breite
+                pop += f"{{\\fs{min(size, int((width - 120) / len(' '.join(texts)) / 0.76))}}}"
             lines.append(f"Dialogue: 0,{_ts(start)},{_ts(end)},Word,,0,0,0,,{pop}{' '.join(parts)}")
     return header + "\n".join(lines) + "\n"
 

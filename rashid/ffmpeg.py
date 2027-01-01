@@ -18,13 +18,39 @@ class FFmpegError(RuntimeError):
     pass
 
 
+# Homebrews normales "ffmpeg" ist seit 2025 schlank gebaut – ohne libass, also ohne Untertitel-Filter.
+# "ffmpeg-full" hat alles (libass, VideoToolbox) und wird bevorzugt, auch wenn es nicht verlinkt ist.
+_PREFERRED_DIRS = ("/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin")
+FFMPEG_FIX = "brew install ffmpeg-full   (oder ./scripts/update_mac.sh)"
+
+
+@functools.cache
 def _require(binary: str) -> str:
+    import os
+
+    dirs = [d for d in (os.environ.get("RASHID_FFMPEG_DIR"), *_PREFERRED_DIRS) if d]
+    for d in dirs:
+        cand = Path(d) / binary
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return str(cand)
     path = shutil.which(binary)
     if path is None:
-        raise FFmpegError(
-            f"'{binary}' nicht gefunden. Auf dem Mac: `brew install ffmpeg` (siehe scripts/setup_mac.sh)."
-        )
+        raise FFmpegError(f"'{binary}' nicht gefunden. Auf dem Mac: {FFMPEG_FIX}")
     return path
+
+
+@functools.cache
+def has_filter(name: str) -> bool:
+    proc = subprocess.run([_require("ffmpeg"), "-hide_banner", "-filters"], capture_output=True, text=True,
+                          errors="replace")
+    return any(len(parts) >= 2 and parts[1] == name for parts in (ln.split() for ln in proc.stdout.splitlines()))
+
+
+def check_subtitles() -> None:
+    """Früh abbrechen statt nach 40 Minuten Vorarbeit: Untertitel brauchen den ass-Filter (libass)."""
+    if not has_filter("ass"):
+        raise FFmpegError(f"Dein FFmpeg ({_require('ffmpeg')}) kann keine Untertitel einbrennen (libass fehlt). "
+                          f"Reparatur: {FFMPEG_FIX}")
 
 
 def run(args: list[str], *, capture: bool = False) -> subprocess.CompletedProcess[str]:
